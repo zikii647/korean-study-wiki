@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>韓文學習筆記 Wiki｜第 1~6 課</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile Top Bar -->
+    <header class="mobile-header">
+      <button id="menuToggle" class="icon-btn" aria-label="開啟章節目錄">☰</button>
+      <div class="mobile-title">韓文學習筆記 Wiki</div>
+      <button id="themeToggleMobile" class="icon-btn" aria-label="切換深色模式">🌙</button>
+    </header>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-badge">한</span>
+          <div>
+            <h1>韓文學習筆記</h1>
+            <p class="brand-sub">高麗大學韓國語 1 · L1–L6</p>
+          </div>
+        </div>
+        <button id="themeToggle" class="theme-btn" title="切換日間 / 深夜模式">
+          <span id="themeIcon">🌙</span>
+        </button>
+      </div>
+
+      <div class="sidebar-section-label">章節導覽（第 1~6 課）</div>
+      <nav id="chapterNav" class="chapter-nav" aria-label="章節導覽"></nav>
+
+      <div class="sidebar-footer">
+        <div class="stats-pill" id="totalStats">6 課 · 230 單字</div>
+        <p class="footer-note">點擊韓文句子或單字旁的 🔊 可聽發音</p>
+      </div>
+    </aside>
+
+    <div id="sidebarOverlay" class="sidebar-overlay"></div>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <div id="chapterContainer" class="chapter-container">
+        <!-- Rendered dynamically by app.js -->
+      </div>
+    </main>
+  </div>
+
+  <!-- Cute AI Tutor Floating Button -->
+  <button id="chatFab" class="chat-fab" aria-label="開啟年糕老師 AI 韓文小助手">
+    <div class="mascot-avatar">
+      <svg viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+        <circle cx="20" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
+        <circle cx="44" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
+        <circle cx="32" cy="36" r="22" fill="#FFFDF9" stroke="#E88AA8" stroke-width="2.5"/>
+        <circle cx="24" cy="34" r="3" fill="#3D314A"/>
+        <circle cx="40" cy="34" r="3" fill="#3D314A"/>
+        <ellipse cx="19" cy="40" rx="3.5" ry="2" fill="#FFB3C6" opacity="0.8"/>
+        <ellipse cx="45" cy="40" rx="3.5" ry="2" fill="#FFB3C6" opacity="0.8"/>
+        <path d="M27 41 Q32 46 37 41" fill="none" stroke="#3D314A" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <span class="fab-label">年糕老師 AI</span>
+  </button>
+
+  <!-- Cute AI Tutor Drawer -->
+  <section id="chatDrawer" class="chat-drawer" aria-hidden="true">
+    <div class="chat-header">
+      <div class="chat-title-group">
+        <div class="mascot-mini">🍡</div>
+        <div>
+          <h2>年糕老師 떡쌤</h2>
+          <p class="chat-subtitle" id="chatContextBadge">目前陪伴：第 1 課 自我介紹</p>
+        </div>
+      </div>
+      <div class="chat-header-actions">
+        <button id="settingsToggleBtn" class="chat-icon-btn" title="API Key 設定">⚙️</button>
+        <button id="clearChatBtn" class="chat-icon-btn" title="清除對話">🗑️</button>
+        <button id="closeChatBtn" class="chat-icon-btn" title="關閉視窗">✕</button>
+      </div>
+    </div>
+
+    <!-- API Key Settings Panel -->
+    <div id="apiSettingsPanel" class="api-settings-panel">
+      <div class="settings-row">
+        <label for="providerSelect">AI 供應商</label>
+        <select id="providerSelect">
+          <option value="gemini">Google Gemini（推薦）</option>
+          <option value="openai">OpenAI (ChatGPT)</option>
+        </select>
+      </div>
+      <div class="settings-row">
+        <label for="modelInput">模型名稱</label>
+        <input id="modelInput" type="text" placeholder="gemini-2.5-flash" />
+      </div>
+      <div class="settings-row">
+        <label for="apiKeyInput">API Key（僅存於本機瀏覽器）</label>
+        <input id="apiKeyInput" type="password" placeholder="貼上你的 API Key..." autocomplete="off" />
+      </div>
+      <div class="settings-actions">
+        <span id="keyStatus" class="key-status">尚未設定 API Key</span>
+        <button id="saveSettingsBtn" class="btn-primary-sm">儲存設定</button>
+      </div>
+    </div>
+
+    <!-- Quick Prompt Chips -->
+    <div class="quick-prompts">
+      <button class="chip-btn" data-prompt="請用這一課的單字出 3 題選擇題考考我！">📝 單字小測驗</button>
+      <button class="chip-btn" data-prompt="請用這一課的句型跟我進行韓文角色扮演對話，你先說第一句（附中文提示）。">💬 情境角色扮演</button>
+      <button class="chip-btn" data-prompt="請用超簡單好懂的方式，幫我整理這一課最容易搞混的文法重點！">✨ 文法重點整理</button>
+    </div>
+
+    <!-- Messages -->
+    <div id="chatMessages" class="chat-messages"></div>
+
+    <!-- Input Form -->
+    <form id="chatForm" class="chat-input-area">
+      <input id="chatInput" type="text" placeholder="問年糕老師韓文問題，或試著打一句韓文..." autocomplete="off" />
+      <button id="sendBtn" type="submit" class="send-btn">送出</button>
+    </form>
+  </section>
+
+  <script src="data/chapters.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
