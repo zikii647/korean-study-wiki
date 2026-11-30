@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>韓文學習筆記 Wiki｜第 1~6 課</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='20' cy='18' r='9' fill='%23FFE4EC' stroke='%23E88AA8' stroke-width='2.5'/%3E%3Ccircle cx='44' cy='18' r='9' fill='%23FFE4EC' stroke='%23E88AA8' stroke-width='2.5'/%3E%3Ccircle cx='32' cy='36' r='22' fill='%23FFFDF9' stroke='%23E88AA8' stroke-width='2.5'/%3E%3Ccircle cx='24' cy='34' r='3' fill='%233D314A'/%3E%3Ccircle cx='40' cy='34' r='3' fill='%233D314A'/%3E%3Cellipse cx='19' cy='40' rx='3.5' ry='2' fill='%23FFB3C6' opacity='0.85'/%3E%3Cellipse cx='45' cy='40' rx='3.5' ry='2' fill='%23FFB3C6' opacity='0.85'/%3E%3Cpath d='M27 41 Q32 46 37 41' fill='none' stroke='%233D314A' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -22,7 +23,18 @@
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
         <div class="brand">
-          <span class="brand-badge">한</span>
+          <span class="brand-badge brand-mascot" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="34" height="34">
+              <circle cx="20" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
+              <circle cx="44" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
+              <circle cx="32" cy="36" r="22" fill="#FFFDF9" stroke="#E88AA8" stroke-width="2.5"/>
+              <circle cx="24" cy="34" r="3" fill="#3D314A"/>
+              <circle cx="40" cy="34" r="3" fill="#3D314A"/>
+              <ellipse cx="19" cy="40" rx="3.5" ry="2" fill="#FFB3C6" opacity="0.8"/>
+              <ellipse cx="45" cy="40" rx="3.5" ry="2" fill="#FFB3C6" opacity="0.8"/>
+              <path d="M27 41 Q32 46 37 41" fill="none" stroke="#3D314A" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </span>
           <div>
             <h1>韓文學習筆記</h1>
             <p class="brand-sub">高麗大學韓國語 1 · L1–L6</p>
@@ -73,13 +85,25 @@
   <section id="chatDrawer" class="chat-drawer" aria-hidden="true">
     <div class="chat-header">
       <div class="chat-title-group">
-        <div class="mascot-mini">🍡</div>
+        <div class="mascot-mini">
+          <svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true">
+            <circle cx="20" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
+            <circle cx="44" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
+            <circle cx="32" cy="36" r="22" fill="#FFFDF9" stroke="#E88AA8" stroke-width="2.5"/>
+            <circle cx="24" cy="34" r="3" fill="#3D314A"/>
+            <circle cx="40" cy="34" r="3" fill="#3D314A"/>
+            <ellipse cx="19" cy="40" rx="3.5" ry="2" fill="#FFB3C6" opacity="0.8"/>
+            <ellipse cx="45" cy="40" rx="3.5" ry="2" fill="#FFB3C6" opacity="0.8"/>
+            <path d="M27 41 Q32 46 37 41" fill="none" stroke="#3D314A" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </div>
         <div>
           <h2>年糕老師 떡쌤</h2>
           <p class="chat-subtitle" id="chatContextBadge">目前陪伴：第 1 課 自我介紹</p>
         </div>
       </div>
       <div class="chat-header-actions">
+        <button id="expandChatBtn" class="chat-icon-btn" title="放大 / 還原對話框">⤢</button>
         <button id="settingsToggleBtn" class="chat-icon-btn" title="API Key 設定">⚙️</button>
         <button id="clearChatBtn" class="chat-icon-btn" title="清除對話">🗑️</button>
         <button id="closeChatBtn" class="chat-icon-btn" title="關閉視窗">✕</button>

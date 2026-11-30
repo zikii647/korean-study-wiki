@@ -30,6 +30,7 @@
   // Chat DOM refs
   const chatFab = document.getElementById('chatFab');
   const chatDrawer = document.getElementById('chatDrawer');
+  const expandChatBtn = document.getElementById('expandChatBtn');
   const closeChatBtn = document.getElementById('closeChatBtn');
   const clearChatBtn = document.getElementById('clearChatBtn');
   const settingsToggleBtn = document.getElementById('settingsToggleBtn');
@@ -409,6 +410,11 @@
   });
 
   closeChatBtn.addEventListener('click', () => chatDrawer.classList.remove('open'));
+  expandChatBtn.addEventListener('click', () => {
+    const isExpanded = chatDrawer.classList.toggle('expanded');
+    expandChatBtn.textContent = isExpanded ? '⤡' : '⤢';
+    expandChatBtn.title = isExpanded ? '還原對話框大小' : '放大對話框';
+  });
   clearChatBtn.addEventListener('click', () => {
     chatHistory = [];
     chatMessages.innerHTML = '';

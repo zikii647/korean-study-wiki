@@ -121,16 +121,15 @@ body {
 }
 
 .brand-badge {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: var(--accent);
-  color: #fff;
-  font-weight: 700;
-  font-size: 1.15rem;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--pink-soft);
+  border: 1px solid rgba(232, 121, 160, 0.3);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .brand h1 {
@@ -617,10 +616,24 @@ body {
   flex-direction: column;
   overflow: hidden;
   z-index: 70;
+  transition: width 0.22s ease, height 0.22s ease, right 0.22s ease, bottom 0.22s ease;
 }
 
 .chat-drawer.open {
   display: flex;
+}
+
+.chat-drawer.expanded {
+  width: 680px;
+  max-width: calc(100vw - 32px);
+  height: 82vh;
+  max-height: calc(100vh - 96px);
+}
+
+.chat-drawer.expanded .msg {
+  font-size: 0.94rem;
+  line-height: 1.68;
+  padding: 12px 16px;
 }
 
 .chat-header {
