@@ -4,11 +4,22 @@
   let currentTab = 'overview'; // overview | grammar | listening | vocab | quiz
   let maskMode = 'none'; // none | zh | kr
   let vocabSearch = '';
-  let flashcardMode = false;
+  let vocabView = 'list'; // list | flashcard | dictation
   let flashcardOnlyUnmastered = false;
   let flashcardIdx = 0;
   let flashcardFlipped = false;
+  let flashcardSpeechFeedback = '';
   let quizAnswers = {}; // { "L1-0": selectedIdx }
+
+  // Dictation state
+  let dictationType = 'choice'; // choice | spell
+  let dictationCurrent = null;
+  let dictationOptions = [];
+  let dictationResult = null; // { correct: bool, msg: string }
+
+  // Autoplay state
+  let autoplayStopFlag = false;
+  let activePlayGroup = null;
 
   // Chat state
   let chatHistory = [];
@@ -16,6 +27,7 @@
     theme: 'kr_wiki_theme',
     ttsRate: 'kr_wiki_tts_rate',
     mastered: 'kr_wiki_mastered_v1',
+    notes: 'kr_wiki_notes_v1',
     provider: 'kr_wiki_provider',
     model: 'kr_wiki_model',
     apiKey: 'kr_wiki_api_key'
@@ -23,11 +35,14 @@
 
   let ttsRate = parseFloat(localStorage.getItem(STORAGE_KEYS.ttsRate) || '0.75');
   let masteredSet = new Set(JSON.parse(localStorage.getItem(STORAGE_KEYS.mastered) || '[]'));
+  let chapterNotes = JSON.parse(localStorage.getItem(STORAGE_KEYS.notes) || '{}');
 
   function saveMastered() {
     localStorage.setItem(STORAGE_KEYS.mastered, JSON.stringify([...masteredSet]));
   }
-
+  function saveNotes() {
+    localStorage.setItem(STORAGE_KEYS.notes, JSON.stringify(chapterNotes));
+  }
   function vocabKey(chId, kr) {
     return `${chId}::${kr}`;
   }
@@ -45,6 +60,9 @@
   const globalSearchInput = document.getElementById('globalSearchInput');
   const globalSearchResults = document.getElementById('globalSearchResults');
   const speedPills = document.getElementById('speedPills');
+  const exportDataBtn = document.getElementById('exportDataBtn');
+  const importDataBtn = document.getElementById('importDataBtn');
+  const importFileInput = document.getElementById('importFileInput');
 
   // Chat DOM refs
   const chatFab = document.getElementById('chatFab');
@@ -62,6 +80,7 @@
   const chatMessages = document.getElementById('chatMessages');
   const chatForm = document.getElementById('chatForm');
   const chatInput = document.getElementById('chatInput');
+  const chatMicBtn = document.getElementById('chatMicBtn');
   const sendBtn = document.getElementById('sendBtn');
   const chatContextBadge = document.getElementById('chatContextBadge');
 
@@ -101,6 +120,49 @@
   });
   updateSpeedUI();
 
+  // Export / Import JSON Backup
+  exportDataBtn.addEventListener('click', () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      mastered: [...masteredSet],
+      notes: chapterNotes
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `korean-wiki-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  importDataBtn.addEventListener('click', () => importFileInput.click());
+  importFileInput.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result || '{}'));
+        if (Array.isArray(data.mastered)) {
+          masteredSet = new Set(data.mastered);
+          saveMastered();
+        }
+        if (data.notes && typeof data.notes === 'object') {
+          chapterNotes = data.notes;
+          saveNotes();
+        }
+        renderNav();
+        renderChapter();
+        alert('✅ 學習紀錄與個人筆記已成功還原！');
+      } catch {
+        alert('❌ 檔案格式不正確，請選擇先前匯出的 JSON 備份檔。');
+      }
+      importFileInput.value = '';
+    };
+    reader.readAsText(file);
+  });
+
   // Mobile sidebar
   function closeSidebar() {
     sidebar.classList.remove('open');
@@ -112,15 +174,120 @@
   });
   sidebarOverlay.addEventListener('click', closeSidebar);
 
-  // Speech synthesis (Korean TTS with selectable speed)
+  // Speech Synthesis (Korean TTS)
+  function stopAutoplay() {
+    autoplayStopFlag = true;
+    activePlayGroup = null;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    document.querySelectorAll('.dialogue-line.playing').forEach((el) => el.classList.remove('playing'));
+    document.querySelectorAll('.play-all-btn.playing').forEach((btn) => {
+      btn.classList.remove('playing');
+      btn.textContent = '▶ 連續播放';
+    });
+  }
+
   window.speakKorean = function (text) {
     if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
+    stopAutoplay();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'ko-KR';
     utter.rate = ttsRate;
     window.speechSynthesis.speak(utter);
   };
+
+  function speakKoreanAsync(text) {
+    return new Promise((resolve) => {
+      if (!('speechSynthesis' in window)) return resolve();
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'ko-KR';
+      utter.rate = ttsRate;
+      utter.onend = () => resolve();
+      utter.onerror = () => resolve();
+      window.speechSynthesis.speak(utter);
+    });
+  }
+
+  async function playDialogueGroup(groupId, btnEl) {
+    if (activePlayGroup === groupId) {
+      stopAutoplay();
+      return;
+    }
+    stopAutoplay();
+    autoplayStopFlag = false;
+    activePlayGroup = groupId;
+    btnEl.classList.add('playing');
+    btnEl.textContent = '⏹ 停止播放';
+
+    const lineEls = [...document.querySelectorAll(`[data-play-group="${groupId}"]`)];
+    for (const el of lineEls) {
+      if (autoplayStopFlag) break;
+      document.querySelectorAll('.dialogue-line.playing').forEach((x) => x.classList.remove('playing'));
+      el.classList.add('playing');
+      const kr = el.dataset.kr || '';
+      await speakKoreanAsync(kr);
+      if (autoplayStopFlag) break;
+      await new Promise((r) => setTimeout(r, 950));
+    }
+    if (!autoplayStopFlag) stopAutoplay();
+  }
+
+  // Extract only Korean sentences from AI reply
+  function extractKoreanOnly(text) {
+    const matches = String(text || '').match(/[\uAC00-\uD7A3][\uAC00-\uD7A30-9\s.,?!~]*/g);
+    if (!matches) return '';
+    return matches.map((s) => s.trim()).filter(Boolean).join('. ');
+  }
+
+  // Speech Recognition (Korean STT)
+  const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function startKoreanRecognition(onResult, onEnd, onError) {
+    if (!SpeechRecognitionAPI) {
+      alert('你的瀏覽器目前不支援語音辨識，建議使用 Chrome 或 Edge！');
+      if (onEnd) onEnd();
+      return null;
+    }
+    const rec = new SpeechRecognitionAPI();
+    rec.lang = 'ko-KR';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (e) => {
+      const transcript = e.results?.[0]?.[0]?.transcript || '';
+      if (onResult) onResult(transcript);
+    };
+    rec.onerror = (e) => {
+      if (onError) onError(e.error);
+    };
+    rec.onend = () => {
+      if (onEnd) onEnd();
+    };
+    rec.start();
+    return rec;
+  }
+
+  let chatRec = null;
+  chatMicBtn.addEventListener('click', () => {
+    if (chatRec) {
+      chatRec.stop();
+      chatRec = null;
+      return;
+    }
+    chatMicBtn.classList.add('recording');
+    chatRec = startKoreanRecognition(
+      (txt) => {
+        chatInput.value = (chatInput.value ? chatInput.value + ' ' : '') + txt;
+        chatInput.focus();
+      },
+      () => {
+        chatMicBtn.classList.remove('recording');
+        chatRec = null;
+      },
+      () => {
+        chatMicBtn.classList.remove('recording');
+        chatRec = null;
+      }
+    );
+  });
 
   function getCurrentChapter() {
     return chapters.find((c) => c.id === currentChapterId) || chapters[0];
@@ -132,6 +299,12 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function normalizeKr(str) {
+    return String(str || '')
+      .replace(/[.,?!\s/()~]/g, '')
+      .trim();
   }
 
   // Global Search across L1~L6
@@ -173,8 +346,10 @@
       globalSearchResults.querySelectorAll('.search-result-item').forEach((btn) => {
         btn.addEventListener('click', () => {
           const item = matches[parseInt(btn.dataset.idx, 10)];
+          stopAutoplay();
           currentChapterId = item.chId;
           currentTab = item.tab;
+          vocabView = 'list';
           vocabSearch = item.tab === 'vocab' ? q : '';
           globalSearchResults.classList.remove('open');
           globalSearchInput.value = '';
@@ -193,6 +368,22 @@
       globalSearchResults.classList.remove('open');
     }
   });
+
+  // Dictation Helper
+  function nextDictationQuestion(ch, autoSpeak = true) {
+    const pool = ch.vocab;
+    if (!pool.length) return;
+    const item = pool[Math.floor(Math.random() * pool.length)];
+    dictationCurrent = item;
+    dictationResult = null;
+
+    const distractors = pool
+      .filter((v) => v.kr !== item.kr)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3);
+    dictationOptions = [item, ...distractors].sort(() => Math.random() - 0.5);
+    if (autoSpeak) window.speakKorean(item.kr);
+  }
 
   // Render Sidebar
   function renderNav() {
@@ -220,11 +411,14 @@
 
     chapterNav.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => {
+        stopAutoplay();
         currentChapterId = btn.dataset.id;
         vocabSearch = '';
-        flashcardMode = false;
+        vocabView = 'list';
         flashcardIdx = 0;
         flashcardFlipped = false;
+        flashcardSpeechFeedback = '';
+        dictationCurrent = null;
         renderNav();
         renderChapter();
         updateChatBadge();
@@ -245,6 +439,21 @@
     `;
   }
 
+  function getFilteredVocab(ch) {
+    const q = vocabSearch.trim().toLowerCase();
+    let list = ch.vocab.filter(
+      (v) =>
+        !q ||
+        v.kr.toLowerCase().includes(q) ||
+        v.rom.toLowerCase().includes(q) ||
+        v.zh.toLowerCase().includes(q)
+    );
+    if (vocabView === 'flashcard' && flashcardOnlyUnmastered) {
+      list = list.filter((v) => !masteredSet.has(vocabKey(ch.id, v.kr)));
+    }
+    return list;
+  }
+
   function renderChapter() {
     const ch = getCurrentChapter();
     if (!ch) return;
@@ -256,14 +465,18 @@
 
     if (currentTab === 'overview') {
       const dialoguesHtml = ch.dialogues
-        .map(
-          (d) => `
+        .map((d, dIdx) => {
+          const gid = `dlg-${ch.id}-${dIdx}`;
+          return `
         <div class="card">
-          <h3>💬 ${escapeHtml(d.title)}</h3>
+          <div class="card-header-row">
+            <h3>💬 ${escapeHtml(d.title)}</h3>
+            <button class="play-all-btn" data-play-trigger="${gid}">▶ 連續播放</button>
+          </div>
           ${d.lines
             .map(
               (ln) => `
-            <div class="dialogue-line">
+            <div class="dialogue-line" data-play-group="${gid}" data-kr="${escapeHtml(ln.kr)}">
               <div>
                 <div class="dialogue-speaker">${escapeHtml(ln.speaker)}</div>
                 <div class="dialogue-kr ${maskMode === 'kr' ? 'masked-text' : ''}" onclick="this.classList.toggle('revealed')">${escapeHtml(ln.kr)}</div>
@@ -275,8 +488,8 @@
             )
             .join('')}
         </div>
-      `
-        )
+      `;
+        })
         .join('');
 
       const pronHtml = `
@@ -361,14 +574,18 @@
       bodyHtml = grammarHtml + tipsHtml + tablesHtml;
     } else if (currentTab === 'listening') {
       const listenHtml = (ch.listening || [])
-        .map(
-          (sec) => `
+        .map((sec, sIdx) => {
+          const gid = `lst-${ch.id}-${sIdx}`;
+          return `
         <div class="card">
-          <h3>🎧 ${escapeHtml(sec.title)}</h3>
+          <div class="card-header-row">
+            <h3>🎧 ${escapeHtml(sec.title)}</h3>
+            <button class="play-all-btn" data-play-trigger="${gid}">▶ 連續播放</button>
+          </div>
           ${sec.lines
             .map(
               (ln) => `
-            <div class="dialogue-line">
+            <div class="dialogue-line" data-play-group="${gid}" data-kr="${escapeHtml(ln.kr)}">
               <div>
                 <div class="dialogue-speaker">${escapeHtml(ln.speaker)}</div>
                 <div class="dialogue-kr ${maskMode === 'kr' ? 'masked-text' : ''}" onclick="this.classList.toggle('revealed')">${escapeHtml(ln.kr)}</div>
@@ -380,8 +597,8 @@
             )
             .join('')}
         </div>
-      `
-        )
+      `;
+        })
         .join('');
 
       const readHtml = (ch.reading || [])
@@ -403,21 +620,10 @@
 
       bodyHtml = renderMaskToolbar() + listenHtml + readHtml;
     } else if (currentTab === 'vocab') {
-      const q = vocabSearch.trim().toLowerCase();
-      let filtered = ch.vocab.filter(
-        (v) =>
-          !q ||
-          v.kr.toLowerCase().includes(q) ||
-          v.rom.toLowerCase().includes(q) ||
-          v.zh.toLowerCase().includes(q)
-      );
-
-      if (flashcardMode && flashcardOnlyUnmastered) {
-        filtered = filtered.filter((v) => !masteredSet.has(vocabKey(ch.id, v.kr)));
-      }
-
+      const filtered = getFilteredVocab(ch);
       let vocabContent = '';
-      if (flashcardMode) {
+
+      if (vocabView === 'flashcard') {
         if (filtered.length === 0) {
           vocabContent = `<div style="text-align:center;padding:32px;color:var(--text-muted)">🎉 太棒了！這一課的單字你已經全部標記熟練囉！</div>`;
         } else {
@@ -432,19 +638,64 @@
                 ${
                   flashcardFlipped
                     ? `<div class="flashcard-zh">${escapeHtml(item.zh)}</div>`
-                    : `<div class="flashcard-hint">點擊卡片查看中文意思</div>`
+                    : `<div class="flashcard-hint">點擊卡片或按「空白鍵」查看中文</div>`
                 }
               </div>
-              <div class="flashcard-controls">
+              <div class="flashcard-controls" style="flex-wrap:wrap;justify-content:center">
                 <button class="btn-outline" id="fcPrev">← 上一個</button>
-                <button class="btn-outline" onclick="speakKorean('${escapeHtml(item.kr).replace(/'/g, "\\'")}')">🔊 發音</button>
-                <button class="btn-outline ${isM ? 'active' : ''}" id="fcMasterBtn">${isM ? '⭐ 已熟練' : '☆ 標記熟練'}</button>
+                <button class="btn-outline" id="fcSpeak">🔊 發音 (R)</button>
+                <button class="btn-outline" id="fcMicBtn">🎤 唸唸看</button>
+                <button class="btn-outline ${isM ? 'active' : ''}" id="fcMasterBtn">${isM ? '⭐ 已熟練 (S)' : '☆ 標記熟練 (S)'}</button>
                 <span style="font-size:0.85rem;color:var(--text-muted)">${flashcardIdx + 1} / ${filtered.length}</span>
                 <button class="btn-outline" id="fcNext">下一個 →</button>
               </div>
+              ${flashcardSpeechFeedback ? `<div class="speech-feedback">${escapeHtml(flashcardSpeechFeedback)}</div>` : ''}
+              <div class="shortcut-hint">⌨️ 快捷鍵：空白鍵翻面 · ←/→ 切換 · R 聽發音 · S 標記熟練</div>
             </div>
           `;
         }
+      } else if (vocabView === 'dictation') {
+        if (!dictationCurrent) nextDictationQuestion(ch, false);
+        const cur = dictationCurrent;
+        vocabContent = `
+          <div class="dictation-box">
+            <div class="dictation-mode-row">
+              <button class="btn-outline ${dictationType === 'choice' ? 'active' : ''}" data-dtype="choice">🎯 聽音選中文（四選一）</button>
+              <button class="btn-outline ${dictationType === 'spell' ? 'active' : ''}" data-dtype="spell">⌨️ 聽音打韓文（拼字）</button>
+            </div>
+            <button class="btn-primary-sm" id="dictPlayBtn" style="padding:10px 22px;font-size:0.95rem">🔊 播放本題韓文發音</button>
+            ${
+              dictationType === 'choice'
+                ? `
+              <div class="quiz-options" style="width:100%;max-width:520px">
+                ${dictationOptions
+                  .map((opt, idx) => {
+                    let cls = 'quiz-opt';
+                    if (dictationResult) {
+                      if (opt.kr === cur.kr) cls += ' correct';
+                      else if (dictationResult.pickedIdx === idx) cls += ' wrong';
+                    }
+                    return `<button class="${cls}" data-dchoice="${idx}" ${dictationResult ? 'disabled' : ''}>${escapeHtml(opt.zh)}</button>`;
+                  })
+                  .join('')}
+              </div>
+            `
+                : `
+              <form id="dictSpellForm" class="dictation-spell-form">
+                <input id="dictSpellInput" type="text" placeholder="請輸入聽到的韓文..." autocomplete="off" ${dictationResult ? 'disabled' : ''} />
+                <button type="submit" class="btn-primary-sm" ${dictationResult ? 'disabled' : ''}>送出</button>
+              </form>
+              <div style="font-size:0.8rem;color:var(--text-muted)">中文提示：${escapeHtml(cur.zh)}</div>
+            `
+            }
+            ${
+              dictationResult
+                ? `<div class="quiz-explain" style="width:100%;max-width:520px">${escapeHtml(dictationResult.msg)}</div>`
+                : ''
+            }
+            <button class="btn-outline" id="dictNextBtn">下一題 →</button>
+          </div>
+        `;
       } else {
         vocabContent = `
           <div class="vocab-table-wrap">
@@ -484,13 +735,13 @@
           <div class="vocab-toolbar">
             <input id="vocabSearchInput" class="search-input" type="text" placeholder="搜尋本課單字（韓文、拼音或中文）..." value="${escapeHtml(vocabSearch)}" />
             ${
-              flashcardMode
+              vocabView === 'flashcard'
                 ? `<button id="unmasteredOnlyBtn" class="btn-outline ${flashcardOnlyUnmastered ? 'active' : ''}">🎯 只考未熟練</button>`
                 : ''
             }
-            <button id="flashcardToggleBtn" class="btn-outline ${flashcardMode ? 'active' : ''}">
-              ${flashcardMode ? '📋 切換回列表' : '🃏 閃卡抽考模式'}
-            </button>
+            <button class="btn-outline ${vocabView === 'list' ? 'active' : ''}" data-vview="list">📋 列表</button>
+            <button class="btn-outline ${vocabView === 'flashcard' ? 'active' : ''}" data-vview="flashcard">🃏 閃卡</button>
+            <button class="btn-outline ${vocabView === 'dictation' ? 'active' : ''}" data-vview="dictation">🎧 聽寫測驗</button>
           </div>
           ${vocabContent}
         </div>
@@ -524,6 +775,16 @@
         .join('');
     }
 
+    const personalNoteHtml = `
+      <div class="card notes-card">
+        <div class="card-header-row">
+          <h3>📝 本課個人筆記（${escapeHtml(ch.id)}）</h3>
+          <span class="notes-status" id="notesStatus">自動儲存於本機</span>
+        </div>
+        <textarea id="chapterNoteArea" placeholder="在這裡記下上課重點、自己容易搞混的文法或造句練習...">${escapeHtml(chapterNotes[ch.id] || '')}</textarea>
+      </div>
+    `;
+
     chapterContainer.innerHTML = `
       <section class="chapter-hero">
         <div class="hero-eyebrow">${escapeHtml(ch.id)} · ${escapeHtml(ch.krTitle)}</div>
@@ -544,14 +805,32 @@
       </div>
 
       ${bodyHtml}
+      ${personalNoteHtml}
     `;
+
+    // Bind personal notes
+    const noteArea = document.getElementById('chapterNoteArea');
+    const notesStatus = document.getElementById('notesStatus');
+    if (noteArea) {
+      noteArea.addEventListener('input', () => {
+        chapterNotes[ch.id] = noteArea.value;
+        saveNotes();
+        if (notesStatus) notesStatus.textContent = '✅ 已自動儲存';
+      });
+    }
 
     // Bind tabs
     chapterContainer.querySelectorAll('.tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
+        stopAutoplay();
         currentTab = btn.dataset.tab;
         renderChapter();
       });
+    });
+
+    // Bind dialogue autoplay triggers
+    chapterContainer.querySelectorAll('[data-play-trigger]').forEach((btn) => {
+      btn.addEventListener('click', () => playDialogueGroup(btn.dataset.playTrigger, btn));
     });
 
     // Bind mask buttons
@@ -575,14 +854,26 @@
     });
 
     // Bind quiz options
-    chapterContainer.querySelectorAll('.quiz-opt').forEach((btn) => {
+    chapterContainer.querySelectorAll('.quiz-opt[data-qkey]').forEach((btn) => {
       btn.addEventListener('click', () => {
         quizAnswers[btn.dataset.qkey] = parseInt(btn.dataset.oidx, 10);
         renderChapter();
       });
     });
 
-    // Bind vocab search & flashcards
+    // Bind vocab view switchers
+    chapterContainer.querySelectorAll('[data-vview]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        vocabView = btn.dataset.vview;
+        flashcardIdx = 0;
+        flashcardFlipped = false;
+        flashcardSpeechFeedback = '';
+        if (vocabView === 'dictation') nextDictationQuestion(ch, true);
+        renderChapter();
+      });
+    });
+
+    // Bind vocab search
     const searchInput = document.getElementById('vocabSearchInput');
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
@@ -598,22 +889,14 @@
       });
     }
 
-    const fcToggle = document.getElementById('flashcardToggleBtn');
-    if (fcToggle) {
-      fcToggle.addEventListener('click', () => {
-        flashcardMode = !flashcardMode;
-        flashcardIdx = 0;
-        flashcardFlipped = false;
-        renderChapter();
-      });
-    }
-
+    // Bind flashcard controls
     const unmasteredBtn = document.getElementById('unmasteredOnlyBtn');
     if (unmasteredBtn) {
       unmasteredBtn.addEventListener('click', () => {
         flashcardOnlyUnmastered = !flashcardOnlyUnmastered;
         flashcardIdx = 0;
         flashcardFlipped = false;
+        flashcardSpeechFeedback = '';
         renderChapter();
       });
     }
@@ -626,14 +909,46 @@
       });
     }
 
+    const fcSpeak = document.getElementById('fcSpeak');
+    if (fcSpeak) {
+      fcSpeak.addEventListener('click', () => {
+        const list = getFilteredVocab(ch);
+        if (list[flashcardIdx]) window.speakKorean(list[flashcardIdx].kr);
+      });
+    }
+
+    const fcMicBtn = document.getElementById('fcMicBtn');
+    if (fcMicBtn) {
+      fcMicBtn.addEventListener('click', () => {
+        const list = getFilteredVocab(ch);
+        const item = list[flashcardIdx];
+        if (!item) return;
+        fcMicBtn.textContent = '🎤 聆聽中...';
+        startKoreanRecognition(
+          (spoken) => {
+            const targetParts = item.kr.split('/').map(normalizeKr);
+            const ok = targetParts.some((p) => p && normalizeKr(spoken).includes(p));
+            flashcardSpeechFeedback = ok
+              ? `🎉 發音很標準！系統辨識到：「${spoken}」`
+              : `辨識結果：「${spoken}」（正確為：${item.kr}），再試一次吧！`;
+            renderChapter();
+          },
+          () => {
+            const b = document.getElementById('fcMicBtn');
+            if (b) b.textContent = '🎤 唸唸看';
+          },
+          (err) => {
+            flashcardSpeechFeedback = `無法辨識語音（${err}），請確認麥克風權限。`;
+            renderChapter();
+          }
+        );
+      });
+    }
+
     const fcMasterBtn = document.getElementById('fcMasterBtn');
     if (fcMasterBtn) {
       fcMasterBtn.addEventListener('click', () => {
-        const q = vocabSearch.trim().toLowerCase();
-        let list = ch.vocab.filter(
-          (v) => !q || v.kr.toLowerCase().includes(q) || v.rom.toLowerCase().includes(q) || v.zh.toLowerCase().includes(q)
-        );
-        if (flashcardOnlyUnmastered) list = list.filter((v) => !masteredSet.has(vocabKey(ch.id, v.kr)));
+        const list = getFilteredVocab(ch);
         const item = list[flashcardIdx];
         if (item) {
           const key = vocabKey(ch.id, item.kr);
@@ -649,20 +964,121 @@
     const fcPrev = document.getElementById('fcPrev');
     if (fcPrev) {
       fcPrev.addEventListener('click', () => {
-        flashcardIdx = Math.max(0, flashcardIdx - 1);
+        const list = getFilteredVocab(ch);
+        flashcardIdx = (flashcardIdx - 1 + list.length) % Math.max(1, list.length);
         flashcardFlipped = false;
+        flashcardSpeechFeedback = '';
         renderChapter();
       });
     }
     const fcNext = document.getElementById('fcNext');
     if (fcNext) {
       fcNext.addEventListener('click', () => {
-        flashcardIdx += 1;
+        const list = getFilteredVocab(ch);
+        flashcardIdx = (flashcardIdx + 1) % Math.max(1, list.length);
         flashcardFlipped = false;
+        flashcardSpeechFeedback = '';
+        renderChapter();
+      });
+    }
+
+    // Bind Dictation controls
+    chapterContainer.querySelectorAll('[data-dtype]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dictationType = btn.dataset.dtype;
+        nextDictationQuestion(ch, true);
+        renderChapter();
+      });
+    });
+
+    const dictPlayBtn = document.getElementById('dictPlayBtn');
+    if (dictPlayBtn && dictationCurrent) {
+      dictPlayBtn.addEventListener('click', () => window.speakKorean(dictationCurrent.kr));
+    }
+
+    chapterContainer.querySelectorAll('[data-dchoice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.dchoice, 10);
+        const picked = dictationOptions[idx];
+        const ok = picked.kr === dictationCurrent.kr;
+        dictationResult = {
+          correct: ok,
+          pickedIdx: idx,
+          msg: ok
+            ? `✅ 答對了！${dictationCurrent.kr}（${dictationCurrent.rom}）＝ ${dictationCurrent.zh}`
+            : `❌ 正確答案是：${dictationCurrent.kr}（${dictationCurrent.rom}）＝ ${dictationCurrent.zh}`
+        };
+        renderChapter();
+      });
+    });
+
+    const dictSpellForm = document.getElementById('dictSpellForm');
+    if (dictSpellForm && dictationCurrent) {
+      dictSpellForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = document.getElementById('dictSpellInput')?.value || '';
+        const targetParts = dictationCurrent.kr.split('/').map(normalizeKr);
+        const ok = targetParts.some((p) => p && normalizeKr(val) === p);
+        dictationResult = {
+          correct: ok,
+          msg: ok
+            ? `🎉 拼字完全正確！${dictationCurrent.kr}（${dictationCurrent.zh}）`
+            : `❌ 你輸入的是「${val}」，正確拼法是：${dictationCurrent.kr}（${dictationCurrent.rom}）`
+        };
+        renderChapter();
+      });
+    }
+
+    const dictNextBtn = document.getElementById('dictNextBtn');
+    if (dictNextBtn) {
+      dictNextBtn.addEventListener('click', () => {
+        nextDictationQuestion(ch, true);
         renderChapter();
       });
     }
   }
+
+  // Keyboard shortcuts for Flashcard mode
+  document.addEventListener('keydown', (e) => {
+    if (currentTab !== 'vocab' || vocabView !== 'flashcard') return;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+
+    const ch = getCurrentChapter();
+    const list = getFilteredVocab(ch);
+    if (!list.length) return;
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+      flashcardFlipped = !flashcardFlipped;
+      renderChapter();
+    } else if (e.code === 'ArrowRight') {
+      e.preventDefault();
+      flashcardIdx = (flashcardIdx + 1) % list.length;
+      flashcardFlipped = false;
+      flashcardSpeechFeedback = '';
+      renderChapter();
+    } else if (e.code === 'ArrowLeft') {
+      e.preventDefault();
+      flashcardIdx = (flashcardIdx - 1 + list.length) % list.length;
+      flashcardFlipped = false;
+      flashcardSpeechFeedback = '';
+      renderChapter();
+    } else if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      if (list[flashcardIdx]) window.speakKorean(list[flashcardIdx].kr);
+    } else if (e.key === 's' || e.key === 'S') {
+      e.preventDefault();
+      const item = list[flashcardIdx];
+      if (item) {
+        const key = vocabKey(ch.id, item.kr);
+        if (masteredSet.has(key)) masteredSet.delete(key);
+        else masteredSet.add(key);
+        saveMastered();
+        renderNav();
+        renderChapter();
+      }
+    }
+  });
 
   // ==================== Cute AI Tutor ====================
   function updateChatBadge() {
@@ -708,7 +1124,7 @@
     if (chatDrawer.classList.contains('open') && chatMessages.children.length === 0) {
       appendMessage(
         'bot',
-        '안녕하세요! 我是你的可愛韓文小老師「年糕老師 떡쌤」🍡\n\n點右上角 ⚙️ 輸入 Gemini 或 OpenAI 的 API Key，我就可以陪你練習目前章節的單字、文法跟情境對話喔！'
+        '안녕하세요! 我是你的可愛韓文小老師「年糕老師 떡쌤」🍡\n\n點右上角 ⚙️ 輸入 Gemini 或 OpenAI 的 API Key，就可以跟我練習對話、按 🎤 唸韓文，還能點我的回覆下方的 🔊 聽韓文發音喔！'
       );
     }
   });
@@ -726,10 +1142,28 @@
     appendMessage('bot', '對話已清空！我們繼續加油吧 화이팅! 💪🍡');
   });
 
+  function setBotMessageContent(div, text) {
+    div.innerHTML = '';
+    const textNode = document.createElement('div');
+    textNode.textContent = text;
+    div.appendChild(textNode);
+
+    const krOnly = extractKoreanOnly(text);
+    if (krOnly) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'msg-tts-btn';
+      btn.textContent = '🔊 朗讀韓文';
+      btn.addEventListener('click', () => window.speakKorean(krOnly));
+      div.appendChild(btn);
+    }
+  }
+
   function appendMessage(role, text) {
     const div = document.createElement('div');
     div.className = `msg ${role}`;
-    div.textContent = text;
+    if (role === 'bot') setBotMessageContent(div, text);
+    else div.textContent = text;
     chatMessages.appendChild(div);
     chatMessages.scrollTop = chatMessages.scrollHeight;
     return div;
@@ -823,11 +1257,14 @@ ${tipsList}
     const thinkingEl = appendMessage('bot', '年糕老師思考中... 🍡✨');
     try {
       const reply = await callAI(trimmed);
-      thinkingEl.textContent = reply;
+      setBotMessageContent(thinkingEl, reply);
       chatHistory.push({ role: 'user', text: trimmed }, { role: 'bot', text: reply });
       if (chatHistory.length > 20) chatHistory = chatHistory.slice(-20);
     } catch (err) {
-      thinkingEl.textContent = `哎呀，連線失敗了 (；´д｀)ゞ\n錯誤訊息：${err.message}\n請確認 API Key 與模型名稱是否正確喔！`;
+      setBotMessageContent(
+        thinkingEl,
+        `哎呀，連線失敗了 (；´д｀)ゞ\n錯誤訊息：${err.message}\n請確認 API Key 與模型名稱是否正確喔！`
+      );
     } finally {
       sendBtn.disabled = false;
       chatMessages.scrollTop = chatMessages.scrollHeight;

@@ -64,6 +64,11 @@
 
       <div class="sidebar-footer">
         <div class="stats-pill" id="totalStats">6 課 · 230 單字</div>
+        <div class="backup-row">
+          <button id="exportDataBtn" class="backup-btn" title="匯出熟練度與個人筆記">💾 匯出備份</button>
+          <button id="importDataBtn" class="backup-btn" title="從 JSON 檔還原紀錄">📂 匯入還原</button>
+          <input id="importFileInput" type="file" accept=".json" style="display:none" />
+        </div>
         <p class="footer-note">點擊韓文句子或單字旁的 🔊 可聽發音</p>
       </div>
     </aside>
@@ -159,7 +164,8 @@
 
     <!-- Input Form -->
     <form id="chatForm" class="chat-input-area">
-      <input id="chatInput" type="text" placeholder="問年糕老師韓文問題，或試著打一句韓文..." autocomplete="off" />
+      <button id="chatMicBtn" type="button" class="mic-btn" title="語音輸入韓文（ko-KR）">🎤</button>
+      <input id="chatInput" type="text" placeholder="問年糕老師韓文問題，或按 🎤 唸韓文..." autocomplete="off" />
       <button id="sendBtn" type="submit" class="send-btn">送出</button>
     </form>
   </section>
