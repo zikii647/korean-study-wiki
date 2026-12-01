@@ -12,3 +12,11 @@
   - `wiki/sources/pronunciation-guide.md`
   - `wiki/chapters/L1-self-introduction.md` ~ `L6-food.md`（共 6 章）
 - **同步輸出網站資料**：`docs/data/chapters.js`
+
+## [2026-12-01 18:22] deep-ingest | 全面深度補齊第 1~6 課教材內容
+- **新增內容**：
+  - 各課「課本語言小貼士（Language Tips）」
+  - 動詞現在式/過去式變化表、數詞對照表、方位/食物/味道分類表
+  - 附錄《聽力文本（듣기 대본）》與各課《閱讀短文（읽기）》全文及翻譯
+  - 各課互動文法自測題（改編自課本練習題，共 18 題）
+- **同步更新**：`wiki/chapters/L1~L6.md` 與 `docs/data/chapters.js`

@@ -45,6 +45,20 @@
         </button>
       </div>
 
+      <div class="global-search-box">
+        <input id="globalSearchInput" type="text" placeholder="🔍 全域搜尋 L1~L6 單字 / 文法..." autocomplete="off" />
+        <div id="globalSearchResults" class="global-search-results"></div>
+      </div>
+
+      <div class="speed-control-box">
+        <span class="speed-label">🔊 朗讀語速</span>
+        <div class="speed-pills" id="speedPills">
+          <button class="speed-pill" data-rate="0.6" title="極慢跟讀">0.6x</button>
+          <button class="speed-pill active" data-rate="0.75" title="慢速清晰（預設）">0.75x</button>
+          <button class="speed-pill" data-rate="0.95" title="正常語速">0.95x</button>
+        </div>
+      </div>
+
       <div class="sidebar-section-label">章節導覽（第 1~6 課）</div>
       <nav id="chapterNav" class="chapter-nav" aria-label="章節導覽"></nav>
 
