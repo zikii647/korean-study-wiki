@@ -1,0 +1,26 @@
+{
+  "name": "韓文學習筆記 Wiki｜第 1~6 課",
+  "short_name": "韓文筆記",
+  "description": "高麗大學韓國語 1（L1–L6）個人學習筆記、單字閃卡、期末考模擬與年糕老師 AI 陪讀，支援離線使用。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6f1e7",
+  "theme_color": "#f6f1e7",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

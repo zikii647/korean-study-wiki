@@ -1,108 +1,275 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-theme="light">
+<html lang="zh-Hant" data-theme="cream">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" id="metaThemeColor" content="#f6f1e7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="韓文筆記" />
   <title>韓文學習筆記 Wiki｜第 1~6 課</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icon.svg" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='20' cy='18' r='9' fill='%23FFE4EC' stroke='%23E88AA8' stroke-width='2.5'/%3E%3Ccircle cx='44' cy='18' r='9' fill='%23FFE4EC' stroke='%23E88AA8' stroke-width='2.5'/%3E%3Ccircle cx='32' cy='36' r='22' fill='%23FFFDF9' stroke='%23E88AA8' stroke-width='2.5'/%3E%3Ccircle cx='24' cy='34' r='3' fill='%233D314A'/%3E%3Ccircle cx='40' cy='34' r='3' fill='%233D314A'/%3E%3Cellipse cx='19' cy='40' rx='3.5' ry='2' fill='%23FFB3C6' opacity='0.85'/%3E%3Cellipse cx='45' cy='40' rx='3.5' ry='2' fill='%23FFB3C6' opacity='0.85'/%3E%3Cpath d='M27 41 Q32 46 37 41' fill='none' stroke='%233D314A' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <!-- Anti-FOUC: 同步決定 cream / glass 主題（支援手動覆寫或依 06:00-17:59 自動切換） -->
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem('kr_wiki_theme_mode');
+        var legacy = localStorage.getItem('kr_wiki_theme');
+        if (!mode && legacy) {
+          mode = legacy === 'dark' || legacy === 'glass' ? 'glass' : 'cream';
+        }
+        var hour = new Date().getHours();
+        var autoTheme = hour >= 6 && hour < 18 ? 'cream' : 'glass';
+        var resolved = mode === 'cream' || mode === 'glass' ? mode : autoTheme;
+        document.documentElement.setAttribute('data-theme', resolved);
+        if (localStorage.getItem('kr_wiki_quiet_mode') === '1') {
+          document.documentElement.setAttribute('data-quiet', '1');
+        }
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'cream');
+      }
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Mobile Top Bar -->
-    <header class="mobile-header">
-      <button id="menuToggle" class="icon-btn" aria-label="開啟章節目錄">☰</button>
-      <div class="mobile-title">韓文學習筆記 Wiki</div>
-      <button id="themeToggleMobile" class="icon-btn" aria-label="切換深色模式">🌙</button>
-    </header>
+  <!-- Sticky Topbar (Desktop & Mobile Header) -->
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <!-- Left: Brand (點擊頭像喚醒年糕老師) -->
+      <div class="topbar-brand">
+        <button id="brandMascotBtn" class="brand-badge brand-mascot" type="button" title="喚醒年糕老師陪讀" aria-label="喚醒年糕老師陪讀">
+          <svg viewBox="0 0 64 64" width="32" height="32" aria-hidden="true">
+            <circle cx="20" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
+            <circle cx="44" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
+            <circle cx="32" cy="36" r="22" fill="#FFFDF9" stroke="#E88AA8" stroke-width="2.5"/>
+            <circle cx="24" cy="34" r="3" fill="#3D314A"/>
+            <circle cx="40" cy="34" r="3" fill="#3D314A"/>
+            <ellipse cx="19" cy="40" rx="3.5" ry="2" fill="#FFB3C6" opacity="0.8"/>
+            <ellipse cx="45" cy="40" rx="3.5" ry="2" fill="#FFB3C6" opacity="0.8"/>
+            <path d="M27 41 Q32 46 37 41" fill="none" stroke="#3D314A" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <div class="brand-text" id="brandHomeBtn" role="button" tabindex="0">
+          <h1>韓文學習筆記</h1>
+          <p class="brand-sub">高麗大學韓國語 1 · L1–L6</p>
+        </div>
+      </div>
 
-    <!-- Sidebar -->
-    <aside id="sidebar" class="sidebar">
-      <div class="sidebar-header">
-        <div class="brand">
-          <span class="brand-badge brand-mascot" aria-hidden="true">
-            <svg viewBox="0 0 64 64" width="34" height="34">
-              <circle cx="20" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
-              <circle cx="44" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
-              <circle cx="32" cy="36" r="22" fill="#FFFDF9" stroke="#E88AA8" stroke-width="2.5"/>
-              <circle cx="24" cy="34" r="3" fill="#3D314A"/>
-              <circle cx="40" cy="34" r="3" fill="#3D314A"/>
-              <ellipse cx="19" cy="40" rx="3.5" ry="2" fill="#FFB3C6" opacity="0.8"/>
-              <ellipse cx="45" cy="40" rx="3.5" ry="2" fill="#FFB3C6" opacity="0.8"/>
-              <path d="M27 41 Q32 46 37 41" fill="none" stroke="#3D314A" stroke-width="2.2" stroke-linecap="round"/>
+      <!-- Center: 4 Core Navigation Tabs (Desktop) -->
+      <nav class="topbar-nav" aria-label="主要導覽">
+        <button class="top-nav-btn" data-view="today" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5"/>
+            <path d="M5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V9.5"/>
+            <path d="M9.5 20.5V14h5v6.5"/>
+          </svg>
+          <span>今日</span>
+        </button>
+        <button class="top-nav-btn" data-view="chapter" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+          </svg>
+          <span>章節</span>
+        </button>
+        <button class="top-nav-btn" data-view="finalExam" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <circle cx="12" cy="12" r="5"/>
+            <circle cx="12" cy="12" r="1.5"/>
+          </svg>
+          <span>考前衝刺</span>
+          <span class="nav-due-badge" id="topExamBadge" hidden>0</span>
+        </button>
+        <button class="top-nav-btn" data-view="ebook" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v17H4.5A2.5 2.5 0 0 0 2 22V5.5z"/>
+            <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v17h7.5A2.5 2.5 0 0 1 22 22V5.5z"/>
+          </svg>
+          <span>電子課本</span>
+        </button>
+      </nav>
+
+      <!-- Right: Search + Progress Pill + Settings Dropdown -->
+      <div class="topbar-actions">
+        <div class="global-search-box" id="globalSearchBox">
+          <svg class="search-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m20 20-3.5-3.5"/>
+          </svg>
+          <input id="globalSearchInput" type="text" placeholder="搜尋 L1–L6 單字 / 文法..." autocomplete="off" aria-label="全域搜尋單字與文法" />
+          <div id="globalSearchResults" class="global-search-results"></div>
+        </div>
+
+        <button id="totalStatsPill" class="progress-pill" type="button" title="查看各課熟練度">
+          <span class="m-dot green"></span>
+          <span id="totalStats" class="num">0 / 0</span>
+        </button>
+
+        <!-- Single Settings Gear Dropdown -->
+        <div class="settings-menu-wrap" id="settingsMenuWrap">
+          <button id="settingsMenuBtn" class="icon-btn settings-gear-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="開啟設定選單" title="設定（主題、Lo-Fi 音樂、語速、備份）">
+            <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
             </svg>
-          </span>
-          <div>
-            <h1>韓文學習筆記</h1>
-            <p class="brand-sub">高麗大學韓國語 1 · L1–L6</p>
+            <span class="lofi-dot" id="lofiActiveDot" hidden aria-hidden="true"></span>
+          </button>
+
+          <div id="settingsDropdown" class="settings-dropdown" role="menu" aria-hidden="true">
+            <div class="dd-section">
+              <div class="dd-label">外觀主題</div>
+              <div class="dd-seg" id="themeModeGroup">
+                <button type="button" class="dd-seg-btn" data-theme-mode="auto">自動</button>
+                <button type="button" class="dd-seg-btn" data-theme-mode="cream">奶油</button>
+                <button type="button" class="dd-seg-btn" data-theme-mode="glass">深色</button>
+              </div>
+              <div class="dd-hint" id="themeModeHint">依時段自動切換（06:00–17:59 奶油）</div>
+            </div>
+
+            <div class="dd-section">
+              <div class="dd-label">朗讀語速（TTS）</div>
+              <div class="dd-seg" id="speedPills">
+                <button type="button" class="speed-pill dd-seg-btn" data-rate="0.6" title="極慢跟讀">0.6x</button>
+                <button type="button" class="speed-pill dd-seg-btn active" data-rate="0.75" title="慢速清晰（預設）">0.75x</button>
+                <button type="button" class="speed-pill dd-seg-btn" data-rate="0.95" title="正常語速">0.95x</button>
+              </div>
+            </div>
+
+            <div class="dd-section">
+              <div class="dd-label">Lo-Fi 專注輕音樂（即時合成）</div>
+              <button type="button" id="lofiToggleBtn" class="dd-item">
+                <span>播放專注和弦與微雨聲</span>
+                <span class="dd-status" id="lofiStatus">關</span>
+              </button>
+              <div class="lofi-vol-row">
+                <span class="lofi-vol-label">音量</span>
+                <input id="lofiVolumeRange" class="lofi-vol-range" type="range" min="0" max="100" value="35" aria-label="Lo-Fi 音樂音量" />
+                <span id="lofiVolumeVal" class="num lofi-vol-val">35%</span>
+              </div>
+            </div>
+
+            <div class="dd-section">
+              <button type="button" id="quietModeBtn" class="dd-item">
+                <span>安靜模式（減少動畫）</span>
+                <span class="dd-status" id="quietModeStatus">關</span>
+              </button>
+              <button type="button" id="reopenWelcomeBtn" class="dd-item">
+                <span>重新開啟歡迎卡</span>
+                <span class="dd-status">首頁</span>
+              </button>
+              <button type="button" id="installAppMenuBtn" class="dd-item">
+                <span>安裝成離線 App</span>
+                <span class="dd-status">PWA</span>
+              </button>
+            </div>
+
+            <div class="dd-section">
+              <div class="dd-label">本機資料備份</div>
+              <div class="backup-row" style="margin-bottom:0">
+                <button id="exportDataBtn" class="backup-btn" type="button" title="匯出熟練度與個人筆記">匯出 JSON</button>
+                <button id="importDataBtn" class="backup-btn" type="button" title="從 JSON 檔還原紀錄">匯入還原</button>
+                <input id="importFileInput" type="file" accept=".json" style="display:none" />
+              </div>
+            </div>
           </div>
         </div>
-        <button id="themeToggle" class="theme-btn" title="切換日間 / 深夜模式">
-          <span id="themeIcon">🌙</span>
-        </button>
       </div>
+    </div>
+    <!-- 2px Full-Width Progress Line -->
+    <div class="prog-line" aria-hidden="true">
+      <div class="prog-line-fill" id="topProgLineFill" style="width: 0%"></div>
+    </div>
+  </header>
 
-      <div class="global-search-box">
-        <input id="globalSearchInput" type="text" placeholder="🔍 全域搜尋 L1~L6 單字 / 文法..." autocomplete="off" />
-        <div id="globalSearchResults" class="global-search-results"></div>
-      </div>
-
-      <div class="speed-control-box">
-        <span class="speed-label">🔊 朗讀語速</span>
-        <div class="speed-pills" id="speedPills">
-          <button class="speed-pill" data-rate="0.6" title="極慢跟讀">0.6x</button>
-          <button class="speed-pill active" data-rate="0.75" title="慢速清晰（預設）">0.75x</button>
-          <button class="speed-pill" data-rate="0.95" title="正常語速">0.95x</button>
-        </div>
-      </div>
-
-      <button id="finalExamNavBtn" class="exam-nav-btn" type="button">
-        <span class="exam-nav-icon">🎯</span>
-        <div class="nav-titles">
-          <span class="nav-zh">期末考衝刺專區</span>
-          <span class="nav-kr">L1–L6 總複習 · 模擬考 · 錯題本</span>
-        </div>
-      </button>
-
-      <button id="ebookNavBtn" class="ebook-nav-btn" type="button">
-        <span class="exam-nav-icon">📖</span>
-        <div class="nav-titles">
-          <span class="nav-zh">電子課本閱讀器</span>
-          <span class="nav-kr">高麗大課本 · 發音教材 · 本機 PDF</span>
-        </div>
-      </button>
-
-      <div class="sidebar-section-label">章節導覽（第 1~6 課）</div>
-      <nav id="chapterNav" class="chapter-nav" aria-label="章節導覽"></nav>
-
-      <div class="sidebar-footer">
-        <div class="stats-pill" id="totalStats">6 課 · 230 單字</div>
-        <div class="backup-row">
-          <button id="exportDataBtn" class="backup-btn" title="匯出熟練度與個人筆記">💾 匯出備份</button>
-          <button id="importDataBtn" class="backup-btn" title="從 JSON 檔還原紀錄">📂 匯入還原</button>
-          <input id="importFileInput" type="file" accept=".json" style="display:none" />
-        </div>
-        <p class="footer-note">點擊韓文句子或單字旁的 🔊 可聽發音</p>
-      </div>
-    </aside>
-
-    <div id="sidebarOverlay" class="sidebar-overlay"></div>
-
+  <div class="app-shell">
     <!-- Main Content -->
     <main class="main-content">
       <div id="chapterContainer" class="chapter-container">
         <!-- Rendered dynamically by app.js -->
       </div>
+      <footer class="app-footer">
+        <div class="app-footer-left">
+          <span class="m-dot green" id="offlineDot"></span>
+          <span id="offlineStatusText">Local-First · 支援離線使用</span>
+        </div>
+        <button type="button" id="installAppFooterBtn" class="footer-install-btn">安裝成 App</button>
+      </footer>
     </main>
   </div>
+
+  <!-- Install PWA Guide Modal -->
+  <div id="installModalBackdrop" class="modal-backdrop" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="installModalTitle">
+      <div class="modal-head">
+        <h3 id="installModalTitle">將「韓文學習筆記」安裝成 App</h3>
+        <button type="button" id="closeInstallModalBtn" class="icon-btn" aria-label="關閉視窗">✕</button>
+      </div>
+      <p class="modal-desc" id="installDeviceDesc">安裝到主畫面後，可像原生 App 一樣全螢幕開啟，搭捷運離線也能背單字與刷閃卡。</p>
+      <div id="installGuideBody" class="install-guide-body"></div>
+      <div class="modal-actions">
+        <button type="button" id="nativeInstallBtn" class="btn-accent" hidden>立即安裝成 App</button>
+        <button type="button" id="doneInstallModalBtn" class="btn-outline">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation (<= 768px) -->
+  <nav class="bottom-nav" id="bottomNav" aria-label="手機底部導覽">
+    <button class="bottom-nav-btn" data-view="today" type="button">
+      <span class="bottom-nav-icon">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5L12 3l9 7.5"/>
+          <path d="M5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V9.5"/>
+          <path d="M9.5 20.5V14h5v6.5"/>
+        </svg>
+      </span>
+      <span>今日</span>
+    </button>
+    <button class="bottom-nav-btn" data-view="chapter" type="button">
+      <span class="bottom-nav-icon">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+        </svg>
+      </span>
+      <span>章節</span>
+    </button>
+    <button class="bottom-nav-btn" data-view="finalExam" type="button">
+      <span class="bottom-nav-icon">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <circle cx="12" cy="12" r="5"/>
+          <circle cx="12" cy="12" r="1.5"/>
+        </svg>
+        <span class="nav-due-badge" id="bottomExamBadge" hidden>0</span>
+      </span>
+      <span>衝刺</span>
+    </button>
+    <button class="bottom-nav-btn" data-view="ebook" type="button">
+      <span class="bottom-nav-icon">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v17H4.5A2.5 2.5 0 0 0 2 22V5.5z"/>
+          <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v17h7.5A2.5 2.5 0 0 1 22 22V5.5z"/>
+        </svg>
+      </span>
+      <span>課本</span>
+    </button>
+  </nav>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <!-- Cute AI Tutor Floating Button -->
   <button id="chatFab" class="chat-fab" aria-label="開啟年糕老師 AI 韓文小助手">
     <div class="mascot-avatar">
-      <svg viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+      <svg viewBox="0 0 64 64" width="36" height="36" aria-hidden="true">
         <circle cx="20" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
         <circle cx="44" cy="18" r="9" fill="#FFE4EC" stroke="#E88AA8" stroke-width="2.5"/>
         <circle cx="32" cy="36" r="22" fill="#FFFDF9" stroke="#E88AA8" stroke-width="2.5"/>
@@ -113,7 +280,7 @@
         <path d="M27 41 Q32 46 37 41" fill="none" stroke="#3D314A" stroke-width="2.2" stroke-linecap="round"/>
       </svg>
     </div>
-    <span class="fab-label">年糕老師 AI</span>
+    <span class="fab-label">年糕老師</span>
   </button>
 
   <!-- Cute AI Tutor Drawer -->
@@ -134,7 +301,7 @@
         </div>
         <div>
           <h2>年糕老師 떡쌤</h2>
-          <p class="chat-subtitle" id="chatContextBadge">目前陪伴：第 1 課 自我介紹</p>
+          <p class="chat-subtitle" id="chatContextBadge">目前陪伴：今日行動中樞</p>
         </div>
       </div>
       <div class="chat-header-actions">

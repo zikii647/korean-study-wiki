@@ -8,7 +8,7 @@
     translationBank: [],
     checklist: []
   };
-  let currentView = 'finalExam'; // 'finalExam' | 'ebook' | 'chapter'
+  let currentView = 'today'; // 'today' | 'chapter' | 'finalExam' | 'ebook'
   let examTab = 'cheatsheet'; // 'cheatsheet' | 'mock' | 'translation' | 'wrongbook'
   let cheatLessonFilter = 'ALL';
 
@@ -110,6 +110,10 @@
   let chatHistory = [];
   const STORAGE_KEYS = {
     theme: 'kr_wiki_theme',
+    themeMode: 'kr_wiki_theme_mode',
+    quietMode: 'kr_wiki_quiet_mode',
+    welcomeDismissed: 'kr_wiki_welcome_dismissed',
+    targetDate: 'kr_wiki_exam_target_date',
     ttsRate: 'kr_wiki_tts_rate',
     mastered: 'kr_wiki_mastered_v1',
     notes: 'kr_wiki_notes_v1',
@@ -159,17 +163,22 @@
   }
 
   // DOM refs
-  const finalExamNavBtn = document.getElementById('finalExamNavBtn');
-  const ebookNavBtn = document.getElementById('ebookNavBtn');
-  const chapterNav = document.getElementById('chapterNav');
   const chapterContainer = document.getElementById('chapterContainer');
   const totalStats = document.getElementById('totalStats');
-  const sidebar = document.getElementById('sidebar');
-  const sidebarOverlay = document.getElementById('sidebarOverlay');
-  const menuToggle = document.getElementById('menuToggle');
-  const themeToggle = document.getElementById('themeToggle');
-  const themeToggleMobile = document.getElementById('themeToggleMobile');
-  const themeIcon = document.getElementById('themeIcon');
+  const totalStatsPill = document.getElementById('totalStatsPill');
+  const topProgLineFill = document.getElementById('topProgLineFill');
+  const topExamBadge = document.getElementById('topExamBadge');
+  const bottomExamBadge = document.getElementById('bottomExamBadge');
+  const brandMascotBtn = document.getElementById('brandMascotBtn');
+  const brandHomeBtn = document.getElementById('brandHomeBtn');
+  const settingsMenuBtn = document.getElementById('settingsMenuBtn');
+  const settingsDropdown = document.getElementById('settingsDropdown');
+  const themeModeGroup = document.getElementById('themeModeGroup');
+  const themeModeHint = document.getElementById('themeModeHint');
+  const quietModeBtn = document.getElementById('quietModeBtn');
+  const quietModeStatus = document.getElementById('quietModeStatus');
+  const reopenWelcomeBtn = document.getElementById('reopenWelcomeBtn');
+  const toastEl = document.getElementById('toast');
   const globalSearchInput = document.getElementById('globalSearchInput');
   const globalSearchResults = document.getElementById('globalSearchResults');
   const speedPills = document.getElementById('speedPills');
@@ -197,40 +206,189 @@
   const sendBtn = document.getElementById('sendBtn');
   const chatContextBadge = document.getElementById('chatContextBadge');
 
-  // Theme
-  function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem(STORAGE_KEYS.theme, theme);
-    const icon = theme === 'dark' ? '☀️' : '🌙';
-    themeIcon.textContent = icon;
-    if (themeToggleMobile) themeToggleMobile.textContent = icon;
+  // Toast helper (2.2s auto-dismiss)
+  let toastTimer = null;
+  function showToast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
   }
 
-  const savedTheme =
-    localStorage.getItem(STORAGE_KEYS.theme) ||
-    (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  applyTheme(savedTheme);
-
-  function toggleTheme() {
-    const cur = document.documentElement.getAttribute('data-theme');
-    applyTheme(cur === 'dark' ? 'light' : 'dark');
+  // Dual Glass Theme (auto by hour / cream / glass)
+  function resolveTheme(mode) {
+    if (mode === 'cream' || mode === 'glass') return mode;
+    const hour = new Date().getHours();
+    return hour >= 6 && hour < 18 ? 'cream' : 'glass';
   }
-  themeToggle.addEventListener('click', toggleTheme);
-  themeToggleMobile.addEventListener('click', toggleTheme);
+
+  function getSavedThemeMode() {
+    const mode = localStorage.getItem(STORAGE_KEYS.themeMode);
+    if (mode === 'auto' || mode === 'cream' || mode === 'glass') return mode;
+    const legacy = localStorage.getItem(STORAGE_KEYS.theme);
+    if (legacy === 'dark' || legacy === 'glass') return 'glass';
+    if (legacy === 'light' || legacy === 'cream') return 'cream';
+    return 'auto';
+  }
+
+  function applyThemeMode(mode, notify = false) {
+    const resolved = resolveTheme(mode);
+    document.documentElement.setAttribute('data-theme', resolved);
+    localStorage.setItem(STORAGE_KEYS.themeMode, mode);
+    localStorage.setItem(STORAGE_KEYS.theme, resolved);
+    const metaTheme = document.getElementById('metaThemeColor');
+    if (metaTheme) metaTheme.setAttribute('content', resolved === 'glass' ? '#09090b' : '#f6f1e7');
+    if (themeModeGroup) {
+      themeModeGroup.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.themeMode === mode);
+      });
+    }
+    if (themeModeHint) {
+      if (mode === 'auto') {
+        themeModeHint.textContent = `依時段自動切換（目前：${resolved === 'cream' ? '日間奶油玻璃' : '夜間深色玻璃'}）`;
+      } else if (mode === 'cream') {
+        themeModeHint.textContent = '已鎖定日間奶油玻璃主題';
+      } else {
+        themeModeHint.textContent = '已鎖定夜間深色玻璃主題';
+      }
+    }
+    if (notify) {
+      const labels = { auto: '主題：依時段自動切換', cream: '已切換為奶油玻璃主題', glass: '已切換為深色玻璃主題' };
+      showToast(labels[mode] || '已更新主題');
+    }
+  }
+
+  applyThemeMode(getSavedThemeMode(), false);
+
+  if (themeModeGroup) {
+    themeModeGroup.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => applyThemeMode(btn.dataset.themeMode, true));
+    });
+  }
+
+  // Quiet Mode (reduce motion)
+  function applyQuietMode(isQuiet) {
+    if (isQuiet) {
+      document.documentElement.setAttribute('data-quiet', '1');
+      localStorage.setItem(STORAGE_KEYS.quietMode, '1');
+    } else {
+      document.documentElement.removeAttribute('data-quiet');
+      localStorage.removeItem(STORAGE_KEYS.quietMode);
+    }
+    if (quietModeStatus) {
+      quietModeStatus.textContent = isQuiet ? '開' : '關';
+      quietModeStatus.classList.toggle('on', isQuiet);
+    }
+  }
+  applyQuietMode(localStorage.getItem(STORAGE_KEYS.quietMode) === '1');
+  if (quietModeBtn) {
+    quietModeBtn.addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-quiet') !== '1';
+      applyQuietMode(next);
+      showToast(next ? '已開啟安靜模式（減少動畫）' : '已關閉安靜模式');
+    });
+  }
+
+  // Settings Gear Dropdown
+  function closeSettingsDropdown() {
+    if (!settingsDropdown || !settingsMenuBtn) return;
+    settingsDropdown.classList.remove('open');
+    settingsDropdown.setAttribute('aria-hidden', 'true');
+    settingsMenuBtn.setAttribute('aria-expanded', 'false');
+  }
+  if (settingsMenuBtn && settingsDropdown) {
+    settingsMenuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !settingsDropdown.classList.contains('open');
+      settingsDropdown.classList.toggle('open', willOpen);
+      settingsDropdown.setAttribute('aria-hidden', String(!willOpen));
+      settingsMenuBtn.setAttribute('aria-expanded', String(willOpen));
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#settingsMenuWrap')) closeSettingsDropdown();
+    });
+  }
+
+  if (reopenWelcomeBtn) {
+    reopenWelcomeBtn.addEventListener('click', () => {
+      localStorage.removeItem(STORAGE_KEYS.welcomeDismissed);
+      closeSettingsDropdown();
+      switchView('today');
+      showToast('已重新顯示歡迎卡');
+    });
+  }
+
+  // Brand mascot clicks -> open AI tutor; Brand title -> Today Hub
+  if (brandMascotBtn) {
+    brandMascotBtn.addEventListener('click', () => {
+      if (chatDrawer) {
+        const willOpen = !chatDrawer.classList.contains('open');
+        chatDrawer.classList.toggle('open', willOpen);
+        chatDrawer.setAttribute('aria-hidden', String(!willOpen));
+        if (willOpen && chatInput) chatInput.focus();
+      }
+    });
+  }
+  if (brandHomeBtn) {
+    const goHome = () => switchView('today');
+    brandHomeBtn.addEventListener('click', goHome);
+    brandHomeBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        goHome();
+      }
+    });
+  }
+  if (totalStatsPill) {
+    totalStatsPill.addEventListener('click', () => {
+      switchView('today');
+      setTimeout(() => {
+        const el = document.getElementById('chapterMapSection');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    });
+  }
+
+  // Virtual Keyboard avoidance on mobile
+  if (window.visualViewport) {
+    const baseHeight = window.innerHeight;
+    window.visualViewport.addEventListener('resize', () => {
+      const isKb = window.innerWidth <= 768 && window.visualViewport.height < baseHeight * 0.78;
+      document.body.classList.toggle('kb-open', isKb);
+    });
+  }
+  document.addEventListener('focusin', (e) => {
+    if (window.innerWidth <= 768 && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+      document.body.classList.add('kb-open');
+    }
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (!active || (active.tagName !== 'INPUT' && active.tagName !== 'TEXTAREA')) {
+        document.body.classList.remove('kb-open');
+      }
+    }, 120);
+  });
 
   // Speed Control
   function updateSpeedUI() {
+    if (!speedPills) return;
     speedPills.querySelectorAll('.speed-pill').forEach((btn) => {
       btn.classList.toggle('active', parseFloat(btn.dataset.rate) === ttsRate);
     });
   }
-  speedPills.querySelectorAll('.speed-pill').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      ttsRate = parseFloat(btn.dataset.rate);
-      localStorage.setItem(STORAGE_KEYS.ttsRate, String(ttsRate));
-      updateSpeedUI();
+  if (speedPills) {
+    speedPills.querySelectorAll('.speed-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ttsRate = parseFloat(btn.dataset.rate);
+        localStorage.setItem(STORAGE_KEYS.ttsRate, String(ttsRate));
+        updateSpeedUI();
+        showToast(`朗讀語速已設為 ${ttsRate}x`);
+      });
     });
-  });
+  }
   updateSpeedUI();
 
   // Export / Import JSON Backup
@@ -250,6 +408,8 @@
     a.download = `korean-wiki-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    closeSettingsDropdown();
+    showToast('已匯出本機學習備份 JSON');
   });
 
   importDataBtn.addEventListener('click', () => importFileInput.click());
@@ -282,25 +442,20 @@
         }
         renderNav();
         renderMain();
-        alert('✅ 學習紀錄、錯題本與個人筆記已成功還原！');
+        closeSettingsDropdown();
+        showToast('學習紀錄、錯題本與筆記已成功還原');
       } catch {
-        alert('❌ 檔案格式不正確，請選擇先前匯出的 JSON 備份檔。');
+        showToast('檔案格式不正確，請選擇 JSON 備份檔');
       }
       importFileInput.value = '';
     };
     reader.readAsText(file);
   });
 
-  // Mobile sidebar
+  // Legacy helper kept as no-op for compatibility
   function closeSidebar() {
-    sidebar.classList.remove('open');
-    sidebarOverlay.classList.remove('open');
+    closeSettingsDropdown();
   }
-  menuToggle.addEventListener('click', () => {
-    sidebar.classList.toggle('open');
-    sidebarOverlay.classList.toggle('open');
-  });
-  sidebarOverlay.addEventListener('click', closeSidebar);
 
   // Speech Synthesis (Korean TTS)
   function stopAutoplay() {
@@ -514,83 +669,402 @@
     if (autoSpeak) window.speakKorean(item.kr);
   }
 
-  // Render Sidebar
+  // Navigation & Progress Sync (Sticky Topbar + Mobile Bottom Nav)
+  function switchView(view, opts = {}) {
+    stopAutoplay();
+    currentView = view;
+    if (opts.chapterId) {
+      currentChapterId = opts.chapterId;
+      vocabSearch = '';
+      vocabView = opts.vocabView || 'list';
+      flashcardIdx = 0;
+      flashcardFlipped = false;
+      flashcardSpeechFeedback = '';
+      dictationCurrent = null;
+    }
+    if (opts.tab) currentTab = opts.tab;
+    if (opts.examTab) examTab = opts.examTab;
+    renderNav();
+    renderMain();
+    updateChatBadge();
+    closeSidebar();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function renderNav() {
     const totalVocab = chapters.reduce((acc, c) => acc + c.vocab.length, 0);
     const totalMastered = chapters.reduce(
       (acc, c) => acc + c.vocab.filter((v) => masteredSet.has(vocabKey(c.id, v.kr))).length,
       0
     );
-    totalStats.textContent = `6 課 · 已熟練 ${totalMastered} / ${totalVocab} 詞`;
+    const pct = totalVocab ? Math.round((totalMastered / totalVocab) * 100) : 0;
 
-    if (finalExamNavBtn) {
-      finalExamNavBtn.classList.toggle('active', currentView === 'finalExam');
+    if (totalStats) {
+      totalStats.textContent = `${totalMastered}/${totalVocab} (${pct}%)`;
     }
-    if (ebookNavBtn) {
-      ebookNavBtn.classList.toggle('active', currentView === 'ebook');
+    if (topProgLineFill) {
+      topProgLineFill.style.width = `${pct}%`;
     }
 
-    chapterNav.innerHTML = chapters
-      .map((c) => {
-        const mCount = c.vocab.filter((v) => masteredSet.has(vocabKey(c.id, v.kr))).length;
-        return `
-      <button class="nav-item ${currentView === 'chapter' && c.id === currentChapterId ? 'active' : ''}" data-id="${c.id}">
-        <span class="nav-num">${c.id}</span>
-        <div class="nav-titles">
-          <span class="nav-zh">${c.zhTitle}</span>
-          <span class="nav-kr">${c.krTitle} · ⭐${mCount}/${c.vocab.length}</span>
-        </div>
-      </button>
+    // Active state for desktop topbar & mobile bottom nav
+    document.querySelectorAll('.top-nav-btn, .bottom-nav-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === currentView);
+    });
+
+    // Due / Wrong-book badge on Exam tab
+    const dueCount = wrongBook.length;
+    [topExamBadge, bottomExamBadge].forEach((badge) => {
+      if (!badge) return;
+      if (dueCount > 0) {
+        badge.textContent = dueCount > 99 ? '99+' : String(dueCount);
+        badge.hidden = false;
+      } else {
+        badge.hidden = true;
+      }
+    });
+  }
+
+  document.querySelectorAll('.top-nav-btn, .bottom-nav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      switchView(btn.dataset.view);
+    });
+  });
+
+  function getDefaultTargetDateStr() {
+    const saved = localStorage.getItem(STORAGE_KEYS.targetDate);
+    if (saved) return saved;
+    const d = new Date();
+    d.setDate(d.getDate() + 14);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function renderTodayHub() {
+    const totalVocab = chapters.reduce((acc, c) => acc + c.vocab.length, 0);
+    const totalMastered = chapters.reduce(
+      (acc, c) => acc + c.vocab.filter((v) => masteredSet.has(vocabKey(c.id, v.kr))).length,
+      0
+    );
+    const remainingVocab = Math.max(0, totalVocab - totalMastered);
+    const overallPct = totalVocab ? Math.round((totalMastered / totalVocab) * 100) : 0;
+
+    // 1. Pace Calculation (扣除 2 天考前緩衝)
+    const targetDateStr = getDefaultTargetDateStr();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const targetDate = new Date(targetDateStr + 'T00:00:00');
+    const diffDays = Math.max(1, Math.ceil((targetDate - today) / (1000 * 60 * 60 * 24)));
+    const effectiveDays = Math.max(1, diffDays - 2);
+    const dailySuggested = remainingVocab > 0 ? Math.max(5, Math.ceil(remainingVocab / effectiveDays)) : 0;
+    const weeklyTarget = remainingVocab > 0 ? Math.min(totalVocab, Math.max(15, dailySuggested * 7)) : totalVocab;
+    const pacePct = weeklyTarget > 0 ? Math.min(100, Math.round((totalMastered / Math.max(1, totalVocab)) * 100)) : 100;
+
+    let paceTone = 'accent';
+    let paceMsg = '';
+    if (remainingVocab === 0) {
+      paceTone = 'green';
+      paceMsg = 'L1–L6 單字全部熟練！考前保持每天輕量複習即可';
+    } else if (overallPct >= 75) {
+      paceTone = 'green';
+      paceMsg = `進度穩健，接下來每天只要補 ${dailySuggested} 個單字就能從容上考場`;
+    } else if (diffDays <= 5) {
+      paceTone = 'warm';
+      paceMsg = `距目標還有 ${diffDays} 天，建議優先把錯題本與每天 ${dailySuggested} 個高頻字刷過`;
+    } else {
+      paceTone = 'accent';
+      paceMsg = `距離目標日還有 ${diffDays} 天（預留 2 天緩衝），每天建議掌握 ${dailySuggested} 個新詞，慢慢來`;
+    }
+
+    // 2. Today Due Items (最多 3 筆：先錯題本，不足由最弱章節補上未熟練單字)
+    const chapterStats = chapters.map((c) => {
+      const m = c.vocab.filter((v) => masteredSet.has(vocabKey(c.id, v.kr))).length;
+      const pct = c.vocab.length ? Math.round((m / c.vocab.length) * 100) : 100;
+      const unmastered = c.vocab.filter((v) => !masteredSet.has(vocabKey(c.id, v.kr)));
+      return { ch: c, mastered: m, total: c.vocab.length, pct, unmastered };
+    });
+    const weakestChStat = [...chapterStats].sort((a, b) => a.pct - b.pct)[0] || chapterStats[0];
+
+    const dueItems = [];
+    wrongBook.slice(0, 3).forEach((w) => {
+      dueItems.push({
+        type: 'wrong',
+        tag: '錯題',
+        tagClass: 'red',
+        label: w.prompt ? w.prompt.slice(0, 18) : (w.answer || '錯題待複習'),
+        sub: w.lesson || 'L1–L6'
+      });
+    });
+    if (dueItems.length < 3 && weakestChStat) {
+      weakestChStat.unmastered.slice(0, 3 - dueItems.length).forEach((v) => {
+        dueItems.push({
+          type: 'vocab',
+          tag: '今日',
+          tagClass: 'warm',
+          chId: weakestChStat.ch.id,
+          label: `${v.kr} · ${v.zh}`,
+          sub: weakestChStat.ch.id
+        });
+      });
+    }
+
+    // 3. Smart Next Recommendation
+    let primaryRec = null;
+    if (wrongBook.length > 0) {
+      primaryRec = {
+        dot: 'red',
+        badge: `錯題本有 ${wrongBook.length} 題待清`,
+        title: '先清空錯題本，把容易搞混的文法與單字補牢',
+        reason: '複習答錯過的題目投資報酬率最高，清完後再推進新章節。',
+        cta: '前往錯題本 →',
+        action: 'wrongbook'
+      };
+    } else if (weakestChStat && weakestChStat.pct < 100) {
+      primaryRec = {
+        dot: weakestChStat.pct >= 50 ? 'yellow' : 'none',
+        badge: `${weakestChStat.ch.id} 目前熟練度 ${weakestChStat.pct}%`,
+        title: `練習 ${weakestChStat.ch.id} ${weakestChStat.ch.zhTitle} 單字閃卡`,
+        reason: `這課還有 ${weakestChStat.unmastered.length} 個未標記熟練的單字，用閃卡快刷 5 分鐘最有感。`,
+        cta: '開始閃卡練習 →',
+        action: 'weak-flashcard',
+        chId: weakestChStat.ch.id
+      };
+    } else {
+      primaryRec = {
+        dot: 'green',
+        badge: '單字已全數熟練',
+        title: '來一份 L1–L6 期末模擬考驗收實力',
+        reason: '你的基礎單字已經很紮實，直接挑戰綜合文法與翻譯模擬卷。',
+        cta: '開始模擬考 →',
+        action: 'mock'
+      };
+    }
+
+    const showWelcome = localStorage.getItem(STORAGE_KEYS.welcomeDismissed) !== '1';
+    const welcomeHtml = showWelcome
+      ? `
+        <section class="welcome-card" id="welcomeCard">
+          <div class="welcome-head">
+            <div>
+              <div class="status-pill accent" style="margin-bottom:6px"><span class="m-dot green"></span>免登入・本機自動儲存</div>
+              <h2 class="welcome-title">歡迎來到韓文學習筆記（高麗大 1 · L1–L6）</h2>
+            </div>
+            <button type="button" class="icon-btn" id="dismissWelcomeBtn" aria-label="關閉歡迎卡" title="關閉">✕</button>
+          </div>
+          <ul class="welcome-points">
+            <li><span class="m-dot green"></span>免帳號即開即用，熟練度與筆記全存本機瀏覽器</li>
+            <li><span class="m-dot accent" style="background:var(--accent)"></span>雙玻璃主題：日間奶油紙感、夜間深色霧面自動切換</li>
+            <li><span class="m-dot yellow"></span>整合 L1–L6 單字閃卡、聽寫、模擬考與年糕老師 AI 陪讀</li>
+          </ul>
+          <div class="welcome-actions">
+            <button type="button" class="btn-accent" id="welcomeStartBtn">開始今天第一個練習</button>
+            <button type="button" class="btn-outline" id="welcomeCloseBtn">我知道了</button>
+          </div>
+        </section>
+      `
+      : '';
+
+    chapterContainer.innerHTML = `
+      <div class="today-grid">
+        ${welcomeHtml}
+
+        <!-- 1. 本週配速條 -->
+        <section class="pace-card">
+          <div class="pace-top">
+            <div>
+              <div class="pace-eyebrow">
+                <span class="m-dot ${paceTone === 'green' ? 'green' : paceTone === 'warm' ? 'yellow' : 'none'}"></span>
+                <span>今日學習配速</span>
+              </div>
+              <h2 class="pace-headline">${escapeHtml(paceMsg)}</h2>
+            </div>
+            <label class="pace-target-wrap" title="設定目標檢定或期末考日期">
+              <span>目標日</span>
+              <input type="date" id="targetDateInput" class="pace-date-input" value="${escapeHtml(targetDateStr)}" />
+            </label>
+          </div>
+          <div class="pace-bar-track">
+            <div class="pace-bar-fill" style="width:${pacePct}%"></div>
+          </div>
+          <div class="pace-meta-row">
+            <span>總熟練進度 <strong class="num">${totalMastered} / ${totalVocab}</strong> 單字（<span class="num">${overallPct}%</span>）</span>
+            <span class="status-pill ${paceTone}">剩餘 ${remainingVocab} 字 · 每日建議 ${dailySuggested} 字</span>
+          </div>
+        </section>
+
+        <!-- 2. 今日待複習列 -->
+        <section class="due-strip">
+          <div class="due-strip-left">
+            <div class="due-strip-title">
+              <span class="m-dot ${wrongBook.length > 0 ? 'red' : 'yellow'}"></span>
+              <span>今日優先複習（${wrongBook.length > 0 ? `錯題 ${wrongBook.length} 題` : `未熟練優先`}）</span>
+            </div>
+            <div class="due-pills">
+              ${
+                dueItems.length > 0
+                  ? dueItems
+                      .map(
+                        (item) => `
+                    <button type="button" class="due-pill-btn" data-due-type="${item.type}" data-due-ch="${item.chId || ''}">
+                      <span class="due-pill-tag ${item.tagClass}">${item.tag}</span>
+                      <span>${escapeHtml(item.label)}</span>
+                    </button>
+                  `
+                      )
+                      .join('')
+                  : `<span class="status-pill green"><span class="m-dot green"></span>太棒了，目前沒有待清理的複習項目</span>`
+              }
+            </div>
+          </div>
+          <button type="button" class="btn-outline" id="reviewAllDueBtn">
+            ${wrongBook.length > 0 ? '全部錯題複習 →' : '前往單字閃卡 →'}
+          </button>
+        </section>
+
+        <!-- 3. 智慧下一項推薦 -->
+        <section class="next-rec-card">
+          <div class="next-rec-main">
+            <div>
+              <div class="status-pill accent" style="margin-bottom:4px">
+                <span class="m-dot ${primaryRec.dot}"></span>
+                <span>${escapeHtml(primaryRec.badge)}</span>
+              </div>
+              <h3 class="next-rec-title">${escapeHtml(primaryRec.title)}</h3>
+              <p class="next-rec-reason">${escapeHtml(primaryRec.reason)}</p>
+            </div>
+            <button type="button" class="btn-accent" id="primaryRecBtn">${escapeHtml(primaryRec.cta)}</button>
+          </div>
+          <div class="alt-rec-label">也可改練</div>
+          <div class="alt-rec-grid">
+            <button type="button" class="alt-rec-btn" data-alt-action="translation">
+              <strong>中翻韓句型特訓</strong>
+              <span>已練 ${transDoneSet.size} / ${(examData.translationBank || []).length} 句</span>
+            </button>
+            <button type="button" class="alt-rec-btn" data-alt-action="mock">
+              <strong>綜合模擬考＋10字快測</strong>
+              <span>文法選擇・翻譯・L1–L5 單字</span>
+            </button>
+            <button type="button" class="alt-rec-btn" data-alt-action="cheatsheet">
+              <strong>18 個必考語法總表</strong>
+              <span>檢核清單 ${checklistSet.size} / ${(examData.checklist || []).length}</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 4. L1-L6 雙欄扁平章節地圖 -->
+        <section id="chapterMapSection">
+          <div class="card-header-row" style="margin-bottom:10px">
+            <h3 style="font-size:1rem;font-weight:700">L1–L6 章節地圖</h3>
+            <span style="font-size:0.8rem;color:var(--muted)">點擊任一課進入課文、文法與單字</span>
+          </div>
+          <div class="chapter-map-grid">
+            ${chapterStats
+              .map(({ ch, mastered, total, pct }) => {
+                const dotClass = pct >= 80 ? 'green' : pct > 0 ? 'yellow' : 'none';
+                return `
+                  <button type="button" class="chapter-map-card" data-open-ch="${ch.id}">
+                    <div class="cm-top">
+                      <span class="cm-id"><span class="m-dot ${dotClass}"></span>${escapeHtml(ch.id)}</span>
+                      <span class="num" style="font-size:0.78rem;color:var(--muted)">${mastered}/${total} (${pct}%)</span>
+                    </div>
+                    <div>
+                      <div class="cm-title">${escapeHtml(ch.zhTitle)}</div>
+                      <div class="cm-kr">${escapeHtml(ch.krTitle)}</div>
+                    </div>
+                    <div class="cm-bar"><div class="cm-bar-fill" style="width:${pct}%"></div></div>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+        </section>
+      </div>
     `;
-      })
-      .join('');
 
-    chapterNav.querySelectorAll('.nav-item').forEach((btn) => {
+    // Bind Welcome Card
+    const dismissWelcome = () => {
+      localStorage.setItem(STORAGE_KEYS.welcomeDismissed, '1');
+      const card = document.getElementById('welcomeCard');
+      if (card) card.remove();
+    };
+    const dismissBtn = document.getElementById('dismissWelcomeBtn');
+    const closeBtn = document.getElementById('welcomeCloseBtn');
+    const startBtn = document.getElementById('welcomeStartBtn');
+    if (dismissBtn) dismissBtn.addEventListener('click', dismissWelcome);
+    if (closeBtn) closeBtn.addEventListener('click', dismissWelcome);
+    if (startBtn) {
+      startBtn.addEventListener('click', () => {
+        dismissWelcome();
+        const recBtn = document.getElementById('primaryRecBtn');
+        if (recBtn) recBtn.click();
+      });
+    }
+
+    // Bind Target Date
+    const dateInput = document.getElementById('targetDateInput');
+    if (dateInput) {
+      dateInput.addEventListener('change', () => {
+        if (dateInput.value) {
+          localStorage.setItem(STORAGE_KEYS.targetDate, dateInput.value);
+          renderTodayHub();
+          showToast(`目標日期已更新為 ${dateInput.value}`);
+        }
+      });
+    }
+
+    // Bind Due Pills & Review All
+    chapterContainer.querySelectorAll('.due-pill-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        stopAutoplay();
-        currentView = 'chapter';
-        currentChapterId = btn.dataset.id;
-        vocabSearch = '';
-        vocabView = 'list';
-        flashcardIdx = 0;
-        flashcardFlipped = false;
-        flashcardSpeechFeedback = '';
-        dictationCurrent = null;
-        renderNav();
-        renderMain();
-        updateChatBadge();
-        closeSidebar();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (btn.dataset.dueType === 'wrong') {
+          switchView('finalExam', { examTab: 'wrongbook' });
+        } else {
+          switchView('chapter', { chapterId: btn.dataset.dueCh || currentChapterId, tab: 'vocab', vocabView: 'flashcard' });
+        }
+      });
+    });
+
+    const reviewAllBtn = document.getElementById('reviewAllDueBtn');
+    if (reviewAllBtn) {
+      reviewAllBtn.addEventListener('click', () => {
+        if (wrongBook.length > 0) {
+          switchView('finalExam', { examTab: 'wrongbook' });
+        } else if (weakestChStat) {
+          switchView('chapter', { chapterId: weakestChStat.ch.id, tab: 'vocab', vocabView: 'flashcard' });
+        }
+      });
+    }
+
+    // Bind Primary Recommendation
+    const primaryRecBtn = document.getElementById('primaryRecBtn');
+    if (primaryRecBtn) {
+      primaryRecBtn.addEventListener('click', () => {
+        if (primaryRec.action === 'wrongbook') {
+          switchView('finalExam', { examTab: 'wrongbook' });
+        } else if (primaryRec.action === 'weak-flashcard') {
+          flashcardOnlyUnmastered = true;
+          switchView('chapter', { chapterId: primaryRec.chId, tab: 'vocab', vocabView: 'flashcard' });
+        } else {
+          switchView('finalExam', { examTab: 'mock' });
+        }
+      });
+    }
+
+    // Bind Alt Recommendations
+    chapterContainer.querySelectorAll('[data-alt-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        switchView('finalExam', { examTab: btn.dataset.altAction });
+      });
+    });
+
+    // Bind Chapter Map Cards
+    chapterContainer.querySelectorAll('[data-open-ch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        switchView('chapter', { chapterId: btn.dataset.openCh, tab: 'overview' });
       });
     });
   }
 
-  if (finalExamNavBtn) {
-    finalExamNavBtn.addEventListener('click', () => {
-      stopAutoplay();
-      currentView = 'finalExam';
-      renderNav();
-      renderMain();
-      updateChatBadge();
-      closeSidebar();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    });
-  }
-
-  if (ebookNavBtn) {
-    ebookNavBtn.addEventListener('click', () => {
-      stopAutoplay();
-      currentView = 'ebook';
-      renderNav();
-      renderMain();
-      updateChatBadge();
-      closeSidebar();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    });
-  }
-
   function renderMain() {
-    if (currentView === 'finalExam') renderFinalExam();
+    if (currentView === 'today') renderTodayHub();
+    else if (currentView === 'finalExam') renderFinalExam();
     else if (currentView === 'ebook') renderEbook();
     else renderChapter();
   }
@@ -952,14 +1426,34 @@
       </div>
     `;
 
+    const chapterSwitcherHtml = `
+      <div class="chapter-switcher" aria-label="切換課程章節">
+        ${chapters
+          .map((c) => {
+            const mCount = c.vocab.filter((v) => masteredSet.has(vocabKey(c.id, v.kr))).length;
+            const cPct = c.vocab.length ? Math.round((mCount / c.vocab.length) * 100) : 0;
+            const dotClass = cPct >= 80 ? 'green' : cPct > 0 ? 'yellow' : 'none';
+            return `
+              <button type="button" class="ch-pill ${c.id === ch.id ? 'active' : ''}" data-switch-ch="${c.id}">
+                <span class="m-dot ${dotClass}" style="${c.id === ch.id ? 'background:#fff' : ''}"></span>
+                <span>${escapeHtml(c.id)} ${escapeHtml(c.zhTitle)}</span>
+                <span class="ch-pill-pct">${cPct}%</span>
+              </button>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+
     chapterContainer.innerHTML = `
+      ${chapterSwitcherHtml}
       <section class="chapter-hero">
         <div class="hero-eyebrow">${escapeHtml(ch.id)} · ${escapeHtml(ch.krTitle)}</div>
         <h2>${escapeHtml(ch.zhTitle)}</h2>
         <p class="goal">${escapeHtml(ch.goal)}</p>
         <div class="progress-wrap">
           <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
-          <span class="progress-text">單字熟練度：${masteredInCh} / ${ch.vocab.length} (${pct}%)</span>
+          <span class="progress-text num">單字熟練度：${masteredInCh} / ${ch.vocab.length} (${pct}%)</span>
         </div>
       </section>
 
@@ -974,6 +1468,14 @@
       ${bodyHtml}
       ${personalNoteHtml}
     `;
+
+    // Bind chapter switcher strip
+    chapterContainer.querySelectorAll('[data-switch-ch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.switchCh === currentChapterId) return;
+        switchView('chapter', { chapterId: btn.dataset.switchCh, tab: currentTab });
+      });
+    });
 
     // Bind personal notes
     const noteArea = document.getElementById('chapterNoteArea');
@@ -2469,6 +2971,10 @@
 
   // ==================== Cute AI Tutor ====================
   function updateChatBadge() {
+    if (currentView === 'today') {
+      chatContextBadge.textContent = '目前陪伴：今日行動中樞（L1–L6）';
+      return;
+    }
     if (currentView === 'finalExam') {
       chatContextBadge.textContent = '目前陪伴：🎯 期末考總複習（L1–L6）';
       return;
@@ -2695,6 +3201,289 @@ ${tipsList}
       sendUserMessage(btn.dataset.prompt);
     });
   });
+
+  // ==================== Web Audio API Lo-Fi Focus Music ====================
+  // 絕不自動播放；僅由使用者在設定選單手動開啟
+  (function initLofiAudio() {
+    const lofiToggleBtn = document.getElementById('lofiToggleBtn');
+    const lofiStatus = document.getElementById('lofiStatus');
+    const lofiActiveDot = document.getElementById('lofiActiveDot');
+    const lofiVolumeRange = document.getElementById('lofiVolumeRange');
+    const lofiVolumeVal = document.getElementById('lofiVolumeVal');
+    if (!lofiToggleBtn) return;
+
+    let audioCtx = null;
+    let masterGain = null;
+    let noiseNode = null;
+    let chordTimer = null;
+    let isPlaying = false;
+    let chordIdx = 0;
+
+    // 溫暖柔和的爵士和弦循環：Fmaj7 -> Em7 -> Dm7 -> Cmaj7 (Hz)
+    const CHORDS = [
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [164.81, 196.0, 246.94, 293.66], // Em7
+      [146.83, 174.61, 220.0, 261.63], // Dm7
+      [130.81, 164.81, 196.0, 246.94]  // Cmaj7
+    ];
+
+    const savedVol = parseInt(localStorage.getItem('kr_wiki_lofi_vol') || '35', 10);
+    const initialVol = Number.isFinite(savedVol) ? Math.min(100, Math.max(0, savedVol)) : 35;
+    if (lofiVolumeRange) lofiVolumeRange.value = String(initialVol);
+    if (lofiVolumeVal) lofiVolumeVal.textContent = `${initialVol}%`;
+
+    function getGainLevel() {
+      const v = lofiVolumeRange ? parseInt(lofiVolumeRange.value, 10) : 35;
+      return (v / 100) * 0.22;
+    }
+
+    function updateLofiUI() {
+      if (lofiStatus) {
+        lofiStatus.textContent = isPlaying ? '開' : '關';
+        lofiStatus.classList.toggle('on', isPlaying);
+      }
+      if (lofiActiveDot) lofiActiveDot.hidden = !isPlaying;
+    }
+
+    function createAmbientRain(ctx, dest) {
+      const bufferSize = ctx.sampleRate * 2;
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + white * 0.029;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.95 * b2 + white * 0.048;
+        data[i] = (b0 + b1 + b2) * 0.25;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 620;
+      filter.Q.value = 0.7;
+
+      const rainGain = ctx.createGain();
+      rainGain.gain.value = 0.14;
+
+      src.connect(filter);
+      filter.connect(rainGain);
+      rainGain.connect(dest);
+      src.start();
+      return src;
+    }
+
+    function playChord(notes) {
+      if (!audioCtx || !masterGain || !isPlaying) return;
+      const now = audioCtx.currentTime;
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(860, now);
+      filter.Q.value = 0.8;
+
+      const chordGain = audioCtx.createGain();
+      chordGain.gain.setValueAtTime(0.0001, now);
+      chordGain.gain.linearRampToValueAtTime(0.24, now + 0.45);
+      chordGain.gain.exponentialRampToValueAtTime(0.0008, now + 3.5);
+
+      filter.connect(chordGain);
+      chordGain.connect(masterGain);
+
+      notes.forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        osc.type = i === 0 ? 'sine' : 'triangle';
+        // 輕微微調增加類比 Lo-Fi 溫暖感
+        osc.frequency.setValueAtTime(freq, now);
+        osc.detune.setValueAtTime((i - 1.5) * 3.5, now);
+        osc.connect(filter);
+        osc.start(now + i * 0.045);
+        osc.stop(now + 3.6);
+      });
+    }
+
+    function startLofi() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) {
+        showToast('此瀏覽器不支援 Web Audio API');
+        return;
+      }
+      if (!audioCtx) {
+        audioCtx = new AudioCtx();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = getGainLevel();
+        masterGain.connect(audioCtx.destination);
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      isPlaying = true;
+      if (!noiseNode) {
+        noiseNode = createAmbientRain(audioCtx, masterGain);
+      }
+      playChord(CHORDS[chordIdx % CHORDS.length]);
+      chordIdx += 1;
+      if (chordTimer) clearInterval(chordTimer);
+      chordTimer = setInterval(() => {
+        if (!isPlaying) return;
+        playChord(CHORDS[chordIdx % CHORDS.length]);
+        chordIdx += 1;
+      }, 3400);
+      updateLofiUI();
+      showToast('Lo-Fi 專注輕音樂已開啟');
+    }
+
+    function stopLofi() {
+      isPlaying = false;
+      if (chordTimer) {
+        clearInterval(chordTimer);
+        chordTimer = null;
+      }
+      if (noiseNode) {
+        try { noiseNode.stop(); } catch {}
+        noiseNode = null;
+      }
+      if (audioCtx && audioCtx.state === 'running') {
+        audioCtx.suspend();
+      }
+      updateLofiUI();
+      showToast('Lo-Fi 輕音樂已關閉');
+    }
+
+    lofiToggleBtn.addEventListener('click', () => {
+      if (isPlaying) stopLofi();
+      else startLofi();
+    });
+
+    if (lofiVolumeRange) {
+      lofiVolumeRange.addEventListener('input', () => {
+        const val = parseInt(lofiVolumeRange.value, 10);
+        if (lofiVolumeVal) lofiVolumeVal.textContent = `${val}%`;
+        localStorage.setItem('kr_wiki_lofi_vol', String(val));
+        if (masterGain && audioCtx) {
+          masterGain.gain.linearRampToValueAtTime(getGainLevel(), audioCtx.currentTime + 0.08);
+        }
+      });
+    }
+    updateLofiUI();
+  })();
+
+  // ==================== PWA Service Worker & Install Guide ====================
+  (function initPWA() {
+    const offlineDot = document.getElementById('offlineDot');
+    const offlineStatusText = document.getElementById('offlineStatusText');
+    const installModalBackdrop = document.getElementById('installModalBackdrop');
+    const installGuideBody = document.getElementById('installGuideBody');
+    const nativeInstallBtn = document.getElementById('nativeInstallBtn');
+    const installAppFooterBtn = document.getElementById('installAppFooterBtn');
+    const installAppMenuBtn = document.getElementById('installAppMenuBtn');
+    const closeInstallModalBtn = document.getElementById('closeInstallModalBtn');
+    const doneInstallModalBtn = document.getElementById('doneInstallModalBtn');
+
+    let deferredPrompt = null;
+
+    function updateOnlineStatus() {
+      const online = navigator.onLine !== false;
+      if (offlineDot) {
+        offlineDot.className = `m-dot ${online ? 'green' : 'yellow'}`;
+      }
+      if (offlineStatusText) {
+        offlineStatusText.textContent = online
+          ? 'Local-First · 支援離線使用'
+          : '目前為離線模式 · 本機筆記與單字仍可正常使用';
+      }
+    }
+    window.addEventListener('online', updateOnlineStatus);
+    window.addEventListener('offline', updateOnlineStatus);
+    updateOnlineStatus();
+
+    // Register Service Worker
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (nativeInstallBtn) nativeInstallBtn.hidden = false;
+    });
+
+    function buildInstallGuideHtml() {
+      const ua = navigator.userAgent || '';
+      const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isAndroid = /Android/i.test(ua);
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+      if (isStandalone) {
+        return `<p>你目前已經在 <strong>App 獨立視窗模式</strong> 中使用韓文學習筆記！</p>`;
+      }
+      if (isIOS) {
+        return `
+          <ol>
+            <li>使用 <strong>Safari</strong> 開啟本頁，點擊底部（或右上角）的「<strong>分享</strong>」圖示。</li>
+            <li>往下滑選擇「<strong>加入主畫面</strong>」。</li>
+            <li>點擊右上角「<strong>新增</strong>」，即可在主畫面離線開啟。</li>
+          </ol>
+        `;
+      }
+      if (isAndroid) {
+        return `
+          <ol>
+            <li>若下方有「立即安裝成 App」按鈕，直接點擊即可完成安裝。</li>
+            <li>或點擊 Chrome 右上角「<strong>⋮</strong>」選單 →「<strong>安裝應用程式</strong>」或「<strong>加到主畫面</strong>」。</li>
+          </ol>
+        `;
+      }
+      return `
+        <ol>
+          <li>使用 Chrome / Edge 時，點擊網址列右側的「<strong>安裝應用程式</strong>」圖示（或下方安裝按鈕）。</li>
+          <li>確認後即可在桌面或開始選單獨立視窗開啟，並支援離線快取。</li>
+        </ol>
+      `;
+    }
+
+    function openInstallModal() {
+      closeSettingsDropdown();
+      if (!installModalBackdrop) return;
+      if (installGuideBody) installGuideBody.innerHTML = buildInstallGuideHtml();
+      if (nativeInstallBtn) nativeInstallBtn.hidden = !deferredPrompt;
+      installModalBackdrop.classList.add('open');
+      installModalBackdrop.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeInstallModal() {
+      if (!installModalBackdrop) return;
+      installModalBackdrop.classList.remove('open');
+      installModalBackdrop.setAttribute('aria-hidden', 'true');
+    }
+
+    if (installAppFooterBtn) installAppFooterBtn.addEventListener('click', openInstallModal);
+    if (installAppMenuBtn) installAppMenuBtn.addEventListener('click', openInstallModal);
+    if (closeInstallModalBtn) closeInstallModalBtn.addEventListener('click', closeInstallModal);
+    if (doneInstallModalBtn) doneInstallModalBtn.addEventListener('click', closeInstallModal);
+    if (installModalBackdrop) {
+      installModalBackdrop.addEventListener('click', (e) => {
+        if (e.target === installModalBackdrop) closeInstallModal();
+      });
+    }
+    if (nativeInstallBtn) {
+      nativeInstallBtn.addEventListener('click', async () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        const choice = await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        nativeInstallBtn.hidden = true;
+        if (choice && choice.outcome === 'accepted') {
+          closeInstallModal();
+          showToast('已開始安裝韓文學習筆記 App');
+        }
+      });
+    }
+  })();
 
   // Init
   loadSettings();
