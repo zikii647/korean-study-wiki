@@ -2863,12 +2863,353 @@
     }
   }
 
-  // ==================== E-Textbook PDF Reader ====================
+  // ==================== Realistic Physical Book Reader (PDF.js) ====================
+  const EBOOK_STORE = {
+    progress: 'kr_wiki_ebook_progress_v1',
+    bookmarks: 'kr_wiki_ebook_bookmarks_v1',
+    paper: 'kr_wiki_ebook_paper_v1',
+    sound: 'kr_wiki_ebook_sound_v1'
+  };
+  let ebookProgressMap = JSON.parse(localStorage.getItem(EBOOK_STORE.progress) || '{}');
+  let ebookBookmarksMap = JSON.parse(localStorage.getItem(EBOOK_STORE.bookmarks) || '{}');
+  let ebookPaperMode = localStorage.getItem(EBOOK_STORE.paper) || 'paper'; // 'paper' | 'warm' | 'night'
+  let ebookFlipSound = localStorage.getItem(EBOOK_STORE.sound) !== '0';
+  let ebookSpreadMode = window.innerWidth >= 900 ? 'spread' : 'single'; // 'spread' | 'single'
+  let ebookZoom = 1.0;
+  let ebookFullscreen = false;
+  let ebookTotalPages = 1;
+  let ebookLastFlipDir = ''; // 'next' | 'prev' | ''
+  const pdfDocCache = {};
+  let ebookRenderToken = 0;
+
+  if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+
+  // Restore last page for default book
+  if (ebookProgressMap[currentEbookId]) {
+    ebookPage = Math.max(1, parseInt(ebookProgressMap[currentEbookId], 10) || 1);
+  }
+
+  function saveEbookProgress(bookId, page) {
+    ebookProgressMap[bookId] = page;
+    localStorage.setItem(EBOOK_STORE.progress, JSON.stringify(ebookProgressMap));
+  }
+
+  function saveEbookBookmarks() {
+    localStorage.setItem(EBOOK_STORE.bookmarks, JSON.stringify(ebookBookmarksMap));
+  }
+
+  function playPageFlipSound() {
+    if (!ebookFlipSound || document.documentElement.getAttribute('data-quiet') === '1') return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const dur = 0.14;
+      const bufSize = Math.floor(ctx.sampleRate * dur);
+      const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        const env = Math.sin((i / bufSize) * Math.PI);
+        data[i] = (Math.random() * 2 - 1) * env * 0.22;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1600, ctx.currentTime);
+      filter.frequency.exponentialRampToValueAtTime(650, ctx.currentTime + dur);
+      filter.Q.value = 1.2;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.16, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+      setTimeout(() => {
+        try { ctx.close(); } catch {}
+      }, 240);
+    } catch {}
+  }
+
+  function getEbookStep() {
+    return ebookSpreadMode === 'spread' ? 2 : 1;
+  }
+
+  function goToEbookPage(targetPage, dir = '') {
+    const clamped = Math.max(1, Math.min(ebookTotalPages || 9999, targetPage));
+    if (clamped === ebookPage && !dir) return;
+    ebookPage = clamped;
+    ebookLastFlipDir = dir;
+    saveEbookProgress(currentEbookId, ebookPage);
+    if (dir) playPageFlipSound();
+    renderEbookPagesOnly();
+  }
+
+  async function loadPdfDocument(src) {
+    if (pdfDocCache[src]) return pdfDocCache[src];
+    const task = window.pdfjsLib.getDocument({
+      url: src,
+      cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+      cMapPacked: true
+    });
+    const doc = await task.promise;
+    pdfDocCache[src] = doc;
+    return doc;
+  }
+
+  async function renderPdfPageToCanvas(pdfDoc, pageNum, canvas, targetWidth) {
+    const page = await pdfDoc.getPage(pageNum);
+    const unscaledViewport = page.getViewport({ scale: 1 });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const scale = (targetWidth / unscaledViewport.width) * dpr;
+    const viewport = page.getViewport({ scale });
+
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    canvas.style.width = `${Math.floor(targetWidth)}px`;
+    canvas.style.height = `${Math.floor((viewport.height / viewport.width) * targetWidth)}px`;
+
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.fillStyle = '#fdfaf3';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+  }
+
+  async function renderEbookPagesOnly() {
+    const stageWrap = document.getElementById('bookStageWrap');
+    if (!stageWrap) return;
+
+    const isLocal = currentEbookId === 'local' && localPdfUrl;
+    const book = EBOOKS.find((b) => b.id === currentEbookId) || EBOOKS[0];
+    const baseSrc = isLocal ? localPdfUrl : book.file;
+    const token = ++ebookRenderToken;
+
+    // Fallback to native iframe if PDF.js is unavailable (e.g. offline first load)
+    if (!window.pdfjsLib) {
+      stageWrap.innerHTML = `
+        <div class="ebook-frame-wrap" style="width:100%">
+          <iframe class="ebook-frame" src="${escapeHtml(`${baseSrc}#page=${ebookPage}&view=FitH`)}" title="電子課本 PDF 閱讀器"></iframe>
+        </div>
+      `;
+      return;
+    }
+
+    const isSpread = ebookSpreadMode === 'spread';
+    const bookmarks = ebookBookmarksMap[currentEbookId] || [];
+
+    // Show subtle loading only if book not cached yet
+    if (!pdfDocCache[baseSrc]) {
+      stageWrap.innerHTML = `
+        <div class="book-spread single-mode">
+          <div class="book-loading">
+            <span class="m-dot yellow"></span>
+            <span>正在翻開課本，請稍候...</span>
+          </div>
+        </div>
+      `;
+    }
+
+    try {
+      const pdfDoc = await loadPdfDocument(baseSrc);
+      if (token !== ebookRenderToken) return;
+
+      ebookTotalPages = pdfDoc.numPages;
+      if (ebookPage > ebookTotalPages) ebookPage = ebookTotalPages;
+
+      const leftPageNum = ebookPage;
+      const rightPageNum = isSpread && ebookPage + 1 <= ebookTotalPages ? ebookPage + 1 : null;
+      const isBookmarked = bookmarks.includes(leftPageNum) || (rightPageNum && bookmarks.includes(rightPageNum));
+
+      const deskEl = document.getElementById('bookDesk');
+      const availWidth = Math.max(280, (deskEl ? deskEl.clientWidth : 900) - (window.innerWidth <= 768 ? 34 : 116));
+      const basePageWidth = isSpread
+        ? Math.min(460, Math.floor(availWidth / 2))
+        : Math.min(720, availWidth);
+      const pageWidth = Math.max(220, Math.floor(basePageWidth * ebookZoom));
+
+      const flipClass =
+        ebookLastFlipDir === 'next' ? 'flip-next' : ebookLastFlipDir === 'prev' ? 'flip-prev' : '';
+      ebookLastFlipDir = '';
+
+      stageWrap.innerHTML = `
+        <button type="button" class="book-nav-arrow prev" id="bookPrevArrow" title="上一頁（←）" ${leftPageNum <= 1 ? 'disabled' : ''}>‹</button>
+        <div class="book-spread ${rightPageNum ? '' : 'single-mode'} ${flipClass}" id="bookSpread">
+          <button type="button" class="book-ribbon-btn ${isBookmarked ? 'bookmarked' : ''}" id="bookRibbonBtn" title="${isBookmarked ? '移除此頁書籤' : '夾入書籤'}"></button>
+          <div class="book-page-slot left-page" id="bookLeftSlot" title="${rightPageNum ? '點擊翻上一頁' : '點擊左側上一頁、右側下一頁'}">
+            <canvas id="bookCanvasLeft"></canvas>
+            <span class="book-page-num">p. ${leftPageNum}</span>
+          </div>
+          ${
+            rightPageNum
+              ? `
+            <div class="book-spine-shadow" aria-hidden="true"></div>
+            <div class="book-page-slot right-page" id="bookRightSlot" title="點擊翻下一頁">
+              <canvas id="bookCanvasRight"></canvas>
+              <span class="book-page-num">p. ${rightPageNum}</span>
+            </div>
+          `
+              : ''
+          }
+        </div>
+        <button type="button" class="book-nav-arrow next" id="bookNextArrow" title="下一頁（→）" ${(rightPageNum || leftPageNum) >= ebookTotalPages ? 'disabled' : ''}>›</button>
+      `;
+
+      // Render canvases
+      const leftCanvas = document.getElementById('bookCanvasLeft');
+      if (leftCanvas) {
+        await renderPdfPageToCanvas(pdfDoc, leftPageNum, leftCanvas, pageWidth);
+      }
+      if (token !== ebookRenderToken) return;
+
+      if (rightPageNum) {
+        const rightCanvas = document.getElementById('bookCanvasRight');
+        if (rightCanvas) {
+          await renderPdfPageToCanvas(pdfDoc, rightPageNum, rightCanvas, pageWidth);
+        }
+      }
+      if (token !== ebookRenderToken) return;
+
+      // Update scrubber & page counters
+      const scrubber = document.getElementById('bookScrubber');
+      const pageCounter = document.getElementById('bookPageCounter');
+      const pageInput = document.getElementById('ebookPageInput');
+      if (scrubber) {
+        scrubber.max = String(ebookTotalPages);
+        scrubber.value = String(leftPageNum);
+      }
+      if (pageCounter) {
+        pageCounter.textContent = rightPageNum
+          ? `第 ${leftPageNum}–${rightPageNum} 頁 / 共 ${ebookTotalPages} 頁`
+          : `第 ${leftPageNum} 頁 / 共 ${ebookTotalPages} 頁`;
+      }
+      if (pageInput) {
+        pageInput.max = String(ebookTotalPages);
+        pageInput.value = String(leftPageNum);
+      }
+
+      // Highlight matching quick-jump pill
+      chapterContainer.querySelectorAll('[data-ebook-page]').forEach((btn) => {
+        const p = parseInt(btn.dataset.ebookPage, 10);
+        btn.classList.toggle('active', p === leftPageNum || p === rightPageNum);
+      });
+
+      // Bind arrows, page clicks & bookmark ribbon
+      const prevArrow = document.getElementById('bookPrevArrow');
+      const nextArrow = document.getElementById('bookNextArrow');
+      if (prevArrow) prevArrow.addEventListener('click', () => goToEbookPage(ebookPage - getEbookStep(), 'prev'));
+      if (nextArrow) nextArrow.addEventListener('click', () => goToEbookPage(ebookPage + getEbookStep(), 'next'));
+
+      const leftSlot = document.getElementById('bookLeftSlot');
+      const rightSlot = document.getElementById('bookRightSlot');
+      if (leftSlot) {
+        leftSlot.addEventListener('click', (e) => {
+          if (rightPageNum) {
+            if (ebookPage > 1) goToEbookPage(ebookPage - getEbookStep(), 'prev');
+          } else {
+            const rect = leftSlot.getBoundingClientRect();
+            const isLeftHalf = e.clientX - rect.left < rect.width * 0.4;
+            if (isLeftHalf && ebookPage > 1) goToEbookPage(ebookPage - 1, 'prev');
+            else if (!isLeftHalf && ebookPage < ebookTotalPages) goToEbookPage(ebookPage + 1, 'next');
+          }
+        });
+      }
+      if (rightSlot) {
+        rightSlot.addEventListener('click', () => {
+          if ((rightPageNum || leftPageNum) < ebookTotalPages) {
+            goToEbookPage(ebookPage + getEbookStep(), 'next');
+          }
+        });
+      }
+
+      // Touch swipe support on book spread
+      const spreadEl = document.getElementById('bookSpread');
+      if (spreadEl) {
+        let touchStartX = 0;
+        spreadEl.addEventListener(
+          'touchstart',
+          (e) => {
+            touchStartX = e.changedTouches[0]?.clientX || 0;
+          },
+          { passive: true }
+        );
+        spreadEl.addEventListener(
+          'touchend',
+          (e) => {
+            const dx = (e.changedTouches[0]?.clientX || 0) - touchStartX;
+            if (Math.abs(dx) > 48) {
+              if (dx < 0 && (rightPageNum || leftPageNum) < ebookTotalPages) {
+                goToEbookPage(ebookPage + getEbookStep(), 'next');
+              } else if (dx > 0 && ebookPage > 1) {
+                goToEbookPage(ebookPage - getEbookStep(), 'prev');
+              }
+            }
+          },
+          { passive: true }
+        );
+      }
+
+      const ribbonBtn = document.getElementById('bookRibbonBtn');
+      if (ribbonBtn) {
+        ribbonBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const list = ebookBookmarksMap[currentEbookId] || [];
+          const target = leftPageNum;
+          const idx = list.indexOf(target);
+          if (idx >= 0) {
+            list.splice(idx, 1);
+            showToast(`已移除第 ${target} 頁書籤`);
+          } else {
+            list.push(target);
+            list.sort((a, b) => a - b);
+            showToast(`已夾入第 ${target} 頁書籤`);
+          }
+          ebookBookmarksMap[currentEbookId] = list;
+          saveEbookBookmarks();
+          renderEbook();
+        });
+      }
+    } catch (err) {
+      if (token !== ebookRenderToken) return;
+      stageWrap.innerHTML = `
+        <div class="book-spread single-mode">
+          <div class="book-loading">
+            <span class="m-dot red"></span>
+            <span>無法以擬真書本載入此 PDF（${escapeHtml(err?.message || '網路或格式問題')}）</span>
+            <a class="btn-outline" href="${escapeHtml(baseSrc)}" target="_blank" rel="noopener" style="text-decoration:none;margin-top:6px">改用新分頁開啟 PDF</a>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  // Keyboard arrows & Esc for Physical Book Reader
+  document.addEventListener('keydown', (e) => {
+    if (currentView !== 'ebook') return;
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+      e.preventDefault();
+      goToEbookPage(ebookPage + getEbookStep(), 'next');
+    } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+      e.preventDefault();
+      goToEbookPage(ebookPage - getEbookStep(), 'prev');
+    } else if (e.key === 'Escape' && ebookFullscreen) {
+      ebookFullscreen = false;
+      renderEbook();
+    }
+  });
+
   function renderEbook() {
     const isLocal = currentEbookId === 'local' && localPdfUrl;
     const book = EBOOKS.find((b) => b.id === currentEbookId) || EBOOKS[0];
     const baseSrc = isLocal ? localPdfUrl : book.file;
-    const frameSrc = `${baseSrc}#page=${ebookPage}&view=FitH`;
+    const bookmarks = ebookBookmarksMap[currentEbookId] || [];
 
     chapterContainer.innerHTML = `
       <div class="ebook-toolbar">
@@ -2890,15 +3231,14 @@
             }
           </div>
           <div class="ebook-actions">
-            <button id="openLocalPdfBtn" class="btn-outline" type="button">📂 開啟其他本機 PDF</button>
+            <button id="openLocalPdfBtn" class="btn-outline" type="button">開啟本機 PDF</button>
             <input id="localPdfInput" type="file" accept="application/pdf,.pdf" style="display:none" />
-            <a class="btn-outline" href="${escapeHtml(frameSrc)}" target="_blank" rel="noopener" style="text-decoration:none">↗️ 新分頁全螢幕</a>
-            <a class="btn-outline" href="${escapeHtml(baseSrc)}" download style="text-decoration:none">⬇️ 下載</a>
+            <a class="btn-outline" href="${escapeHtml(baseSrc)}" download style="text-decoration:none">下載原檔</a>
           </div>
         </div>
 
         <div class="ebook-jump-bar">
-          <span style="font-size:0.8rem;color:var(--text-muted);font-weight:600">📌 快速跳頁：</span>
+          <span style="font-size:0.8rem;color:var(--muted);font-weight:600">章節跳頁：</span>
           ${
             !isLocal
               ? book.jumps
@@ -2909,36 +3249,67 @@
                       )} (p.${j.page})</button>`
                   )
                   .join('')
-              : `<span style="font-size:0.8rem;color:var(--text-muted)">可使用右側頁碼輸入框快速跳轉</span>`
+              : `<span style="font-size:0.8rem;color:var(--muted)">可使用右側頁碼框或下方進度軸翻頁</span>`
+          }
+          ${
+            bookmarks.length
+              ? bookmarks
+                  .map(
+                    (bp) =>
+                      `<button class="filter-pill bookmark-pill ${ebookPage === bp ? 'active' : ''}" data-ebook-page="${bp}" title="我的書籤">🔖 p.${bp}</button>`
+                  )
+                  .join('')
+              : ''
           }
           <form id="ebookPageForm" class="ebook-page-form">
-            <input id="ebookPageInput" class="ebook-page-input" type="number" min="1" value="${ebookPage}" placeholder="頁碼" />
+            <input id="ebookPageInput" class="ebook-page-input num" type="number" min="1" value="${ebookPage}" placeholder="頁碼" />
             <button class="btn-outline" type="submit" style="padding:4px 10px;font-size:0.8rem">跳轉</button>
           </form>
         </div>
       </div>
 
-      <div class="ebook-mobile-tip">
-        📱 手機瀏覽器若無法在頁面內捲動 PDF，請直接點上方 <strong>「↗️ 新分頁全螢幕」</strong>，即可用手機原生閱讀器順暢翻頁！
-      </div>
+      <!-- 擬真實體書閱讀書桌 -->
+      <section class="book-desk ${ebookFullscreen ? 'fullscreen' : ''}" id="bookDesk" data-paper="${ebookPaperMode}">
+        <div class="book-desk-bar">
+          <div class="book-desk-group">
+            <button type="button" class="book-ctrl-btn ${ebookSpreadMode === 'spread' ? 'active' : ''}" data-layout="spread">雙頁攤開</button>
+            <button type="button" class="book-ctrl-btn ${ebookSpreadMode === 'single' ? 'active' : ''}" data-layout="single">單頁放大</button>
+            <button type="button" class="book-ctrl-btn" id="bookZoomOutBtn" title="縮小">－</button>
+            <span class="num" style="font-size:0.78rem;color:var(--muted);min-width:42px;text-align:center">${Math.round(ebookZoom * 100)}%</span>
+            <button type="button" class="book-ctrl-btn" id="bookZoomInBtn" title="放大">＋</button>
+          </div>
+          <div class="book-desk-group">
+            <button type="button" class="book-ctrl-btn ${ebookPaperMode === 'paper' ? 'active' : ''}" data-paper-mode="paper">原色紙</button>
+            <button type="button" class="book-ctrl-btn ${ebookPaperMode === 'warm' ? 'active' : ''}" data-paper-mode="warm">護眼暖黃</button>
+            <button type="button" class="book-ctrl-btn ${ebookPaperMode === 'night' ? 'active' : ''}" data-paper-mode="night">深夜柔光</button>
+            <button type="button" class="book-ctrl-btn ${ebookFlipSound ? 'active' : ''}" id="bookSoundToggleBtn" title="翻書紙張音效">翻書聲：${ebookFlipSound ? '開' : '關'}</button>
+            <button type="button" class="book-ctrl-btn ${ebookFullscreen ? 'active' : ''}" id="bookFullscreenBtn">${ebookFullscreen ? '退出全螢幕' : '沉浸全螢幕'}</button>
+          </div>
+        </div>
 
-      <div class="ebook-frame-wrap">
-        <iframe id="ebookFrame" class="ebook-frame" src="${escapeHtml(frameSrc)}" title="電子課本 PDF 閱讀器"></iframe>
-      </div>
+        <div class="book-stage-wrap" id="bookStageWrap"></div>
+
+        <div class="book-scrubber-row">
+          <span class="num" id="bookPageCounter">第 ${ebookPage} 頁</span>
+          <input type="range" id="bookScrubber" class="book-scrubber" min="1" max="${ebookTotalPages}" value="${ebookPage}" aria-label="翻頁進度軸" />
+        </div>
+        <div class="book-hint-line">點擊左／右書頁、按鍵盤 ← → 或手機左右滑動皆可翻頁 · 點右上絲帶可夾入書籤</div>
+      </section>
     `;
 
     chapterContainer.querySelectorAll('[data-ebook-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         currentEbookId = btn.dataset.ebookId;
-        ebookPage = 1;
+        ebookPage = Math.max(1, parseInt(ebookProgressMap[currentEbookId] || '1', 10) || 1);
+        ebookLastFlipDir = '';
         renderEbook();
       });
     });
 
     chapterContainer.querySelectorAll('[data-ebook-page]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        ebookPage = parseInt(btn.dataset.ebookPage, 10) || 1;
-        renderEbook();
+        const target = parseInt(btn.dataset.ebookPage, 10) || 1;
+        goToEbookPage(target, target >= ebookPage ? 'next' : 'prev');
       });
     });
 
@@ -2947,8 +3318,7 @@
       pageForm.addEventListener('submit', (e) => {
         e.preventDefault();
         const val = parseInt(document.getElementById('ebookPageInput')?.value || '1', 10);
-        ebookPage = Math.max(1, val || 1);
-        renderEbook();
+        goToEbookPage(Math.max(1, val || 1), val >= ebookPage ? 'next' : 'prev');
       });
     }
 
@@ -2967,6 +3337,70 @@
         renderEbook();
       });
     }
+
+    // Book desk controls
+    chapterContainer.querySelectorAll('[data-layout]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ebookSpreadMode = btn.dataset.layout;
+        renderEbook();
+      });
+    });
+
+    chapterContainer.querySelectorAll('[data-paper-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ebookPaperMode = btn.dataset.paperMode;
+        localStorage.setItem(EBOOK_STORE.paper, ebookPaperMode);
+        const desk = document.getElementById('bookDesk');
+        if (desk) desk.setAttribute('data-paper', ebookPaperMode);
+        chapterContainer.querySelectorAll('[data-paper-mode]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.paperMode === ebookPaperMode);
+        });
+      });
+    });
+
+    const zoomOutBtn = document.getElementById('bookZoomOutBtn');
+    const zoomInBtn = document.getElementById('bookZoomInBtn');
+    if (zoomOutBtn) {
+      zoomOutBtn.addEventListener('click', () => {
+        ebookZoom = Math.max(0.7, Math.round((ebookZoom - 0.15) * 100) / 100);
+        renderEbook();
+      });
+    }
+    if (zoomInBtn) {
+      zoomInBtn.addEventListener('click', () => {
+        ebookZoom = Math.min(1.6, Math.round((ebookZoom + 0.15) * 100) / 100);
+        renderEbook();
+      });
+    }
+
+    const soundBtn = document.getElementById('bookSoundToggleBtn');
+    if (soundBtn) {
+      soundBtn.addEventListener('click', () => {
+        ebookFlipSound = !ebookFlipSound;
+        localStorage.setItem(EBOOK_STORE.sound, ebookFlipSound ? '1' : '0');
+        soundBtn.classList.toggle('active', ebookFlipSound);
+        soundBtn.textContent = `翻書聲：${ebookFlipSound ? '開' : '關'}`;
+        if (ebookFlipSound) playPageFlipSound();
+      });
+    }
+
+    const fsBtn = document.getElementById('bookFullscreenBtn');
+    if (fsBtn) {
+      fsBtn.addEventListener('click', () => {
+        ebookFullscreen = !ebookFullscreen;
+        renderEbook();
+      });
+    }
+
+    const scrubber = document.getElementById('bookScrubber');
+    if (scrubber) {
+      scrubber.addEventListener('change', () => {
+        const target = parseInt(scrubber.value, 10) || 1;
+        goToEbookPage(target, target >= ebookPage ? 'next' : 'prev');
+      });
+    }
+
+    renderEbookPagesOnly();
   }
 
   // ==================== Cute AI Tutor ====================
