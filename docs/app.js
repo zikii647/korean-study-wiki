@@ -1,5 +1,90 @@
 (function () {
   const chapters = window.KOREAN_CHAPTERS || [];
+  const examData = window.FINAL_EXAM_DATA || {
+    examMap: [],
+    grammarCheatSheet: [],
+    numberCheatSheet: [],
+    grammarBank: [],
+    translationBank: [],
+    checklist: []
+  };
+  let currentView = 'finalExam'; // 'finalExam' | 'ebook' | 'chapter'
+  let examTab = 'cheatsheet'; // 'cheatsheet' | 'mock' | 'translation' | 'wrongbook'
+  let cheatLessonFilter = 'ALL';
+
+  // E-Textbook PDF Reader state
+  const EBOOKS = [
+    {
+      id: 'textbook',
+      title: '📘 高麗大學韓國語 1（繁體中文版）',
+      file: 'pdfs/korean-textbook-1.pdf',
+      jumps: [
+        { label: '目錄', page: 1 },
+        { label: 'L1 自我介紹', page: 3 },
+        { label: 'L2 日常生活Ⅰ', page: 11 },
+        { label: 'L3 買東西', page: 20 },
+        { label: 'L4 日常生活Ⅱ', page: 28 },
+        { label: 'L5 位置', page: 36 },
+        { label: 'L6 飲食', page: 47 },
+        { label: '聽力文本', page: 57 },
+        { label: '參考答案', page: 60 },
+        { label: '詞彙索引', page: 62 }
+      ]
+    },
+    {
+      id: 'handout',
+      title: '📑 期末考精華講義（16頁）',
+      file: 'pdfs/final-exam-handout.pdf',
+      jumps: [
+        { label: '目錄', page: 1 },
+        { label: 'L1', page: 2 },
+        { label: 'L2', page: 4 },
+        { label: 'L3', page: 6 },
+        { label: 'L4', page: 8 },
+        { label: 'L5', page: 10 },
+        { label: 'L6', page: 12 },
+        { label: '語法總表', page: 15 },
+        { label: '數字時間卡', page: 16 }
+      ]
+    },
+    {
+      id: 'pronunciation',
+      title: '🎙️ 發音教材（羅際任老師）',
+      file: 'pdfs/pronunciation-guide.pdf',
+      jumps: [
+        { label: '第 1 頁', page: 1 },
+        { label: '第 5 頁', page: 5 },
+        { label: '第 10 頁', page: 10 }
+      ]
+    }
+  ];
+  let currentEbookId = 'textbook'; // 'textbook' | 'handout' | 'pronunciation' | 'local'
+  let ebookPage = 1;
+  let localPdfUrl = '';
+  let localPdfName = '';
+
+  // Translation drill state
+  let transMode = 'zh2kr'; // 'kr2zh' | 'zh2kr'
+  let transLessonFilter = 'ALL';
+  let transOnlyUnmastered = false;
+  let transIdx = 0;
+  let transShowHint = false;
+  let transShowAns = false;
+  let transUserInput = '';
+
+  // Mock exam state
+  let mockPaper = null; // { grammar, kr2zh, zh2kr, vocabKr2Zh, vocabZh2Kr }
+  let mockAnswers = { grammar: {}, kr2zh: {}, zh2kr: {}, vocabKr2Zh: {}, vocabZh2Kr: {} };
+  let mockSelfGrade = { kr2zh: {}, zh2kr: {}, vocabKr2Zh: {} };
+  let mockHints = {};
+  let mockSubmitted = false;
+
+  // Quick L1-L5 10-word drill state
+  let quickVocabSet = null; // { kr2zh: [], zh2kr: [] }
+  let quickVocabAns = { kr2zh: {}, zh2kr: {} };
+  let quickVocabSubmitted = false;
+  let wrongBookFilter = 'ALL';
+
   let currentChapterId = chapters[0]?.id || 'L1';
   let currentTab = 'overview'; // overview | grammar | listening | vocab | quiz
   let maskMode = 'none'; // none | zh | kr
@@ -28,6 +113,9 @@
     ttsRate: 'kr_wiki_tts_rate',
     mastered: 'kr_wiki_mastered_v1',
     notes: 'kr_wiki_notes_v1',
+    checklist: 'kr_wiki_exam_checklist_v1',
+    wrongBook: 'kr_wiki_wrong_book_v1',
+    transDone: 'kr_wiki_trans_done_v1',
     provider: 'kr_wiki_provider',
     model: 'kr_wiki_model',
     apiKey: 'kr_wiki_api_key'
@@ -36,6 +124,9 @@
   let ttsRate = parseFloat(localStorage.getItem(STORAGE_KEYS.ttsRate) || '0.75');
   let masteredSet = new Set(JSON.parse(localStorage.getItem(STORAGE_KEYS.mastered) || '[]'));
   let chapterNotes = JSON.parse(localStorage.getItem(STORAGE_KEYS.notes) || '{}');
+  let checklistSet = new Set(JSON.parse(localStorage.getItem(STORAGE_KEYS.checklist) || '[]'));
+  let wrongBook = JSON.parse(localStorage.getItem(STORAGE_KEYS.wrongBook) || '[]');
+  let transDoneSet = new Set(JSON.parse(localStorage.getItem(STORAGE_KEYS.transDone) || '[]'));
 
   function saveMastered() {
     localStorage.setItem(STORAGE_KEYS.mastered, JSON.stringify([...masteredSet]));
@@ -43,11 +134,33 @@
   function saveNotes() {
     localStorage.setItem(STORAGE_KEYS.notes, JSON.stringify(chapterNotes));
   }
+  function saveChecklist() {
+    localStorage.setItem(STORAGE_KEYS.checklist, JSON.stringify([...checklistSet]));
+  }
+  function saveWrongBook() {
+    localStorage.setItem(STORAGE_KEYS.wrongBook, JSON.stringify(wrongBook));
+  }
+  function saveTransDone() {
+    localStorage.setItem(STORAGE_KEYS.transDone, JSON.stringify([...transDoneSet]));
+  }
+  function addToWrongBook(item) {
+    if (!item || !item.id) return;
+    if (!wrongBook.some((w) => w.id === item.id)) {
+      wrongBook.unshift({ ...item, addedAt: new Date().toISOString().slice(0, 10) });
+      saveWrongBook();
+    }
+  }
+  function removeFromWrongBook(id) {
+    wrongBook = wrongBook.filter((w) => w.id !== id);
+    saveWrongBook();
+  }
   function vocabKey(chId, kr) {
     return `${chId}::${kr}`;
   }
 
   // DOM refs
+  const finalExamNavBtn = document.getElementById('finalExamNavBtn');
+  const ebookNavBtn = document.getElementById('ebookNavBtn');
   const chapterNav = document.getElementById('chapterNav');
   const chapterContainer = document.getElementById('chapterContainer');
   const totalStats = document.getElementById('totalStats');
@@ -125,7 +238,10 @@
     const payload = {
       exportedAt: new Date().toISOString(),
       mastered: [...masteredSet],
-      notes: chapterNotes
+      notes: chapterNotes,
+      checklist: [...checklistSet],
+      wrongBook,
+      transDone: [...transDoneSet]
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -152,9 +268,21 @@
           chapterNotes = data.notes;
           saveNotes();
         }
+        if (Array.isArray(data.checklist)) {
+          checklistSet = new Set(data.checklist);
+          saveChecklist();
+        }
+        if (Array.isArray(data.wrongBook)) {
+          wrongBook = data.wrongBook;
+          saveWrongBook();
+        }
+        if (Array.isArray(data.transDone)) {
+          transDoneSet = new Set(data.transDone);
+          saveTransDone();
+        }
         renderNav();
-        renderChapter();
-        alert('✅ 學習紀錄與個人筆記已成功還原！');
+        renderMain();
+        alert('✅ 學習紀錄、錯題本與個人筆記已成功還原！');
       } catch {
         alert('❌ 檔案格式不正確，請選擇先前匯出的 JSON 備份檔。');
       }
@@ -347,6 +475,7 @@
         btn.addEventListener('click', () => {
           const item = matches[parseInt(btn.dataset.idx, 10)];
           stopAutoplay();
+          currentView = 'chapter';
           currentChapterId = item.chId;
           currentTab = item.tab;
           vocabView = 'list';
@@ -354,7 +483,7 @@
           globalSearchResults.classList.remove('open');
           globalSearchInput.value = '';
           renderNav();
-          renderChapter();
+          renderMain();
           updateChatBadge();
           closeSidebar();
         });
@@ -394,11 +523,18 @@
     );
     totalStats.textContent = `6 課 · 已熟練 ${totalMastered} / ${totalVocab} 詞`;
 
+    if (finalExamNavBtn) {
+      finalExamNavBtn.classList.toggle('active', currentView === 'finalExam');
+    }
+    if (ebookNavBtn) {
+      ebookNavBtn.classList.toggle('active', currentView === 'ebook');
+    }
+
     chapterNav.innerHTML = chapters
       .map((c) => {
         const mCount = c.vocab.filter((v) => masteredSet.has(vocabKey(c.id, v.kr))).length;
         return `
-      <button class="nav-item ${c.id === currentChapterId ? 'active' : ''}" data-id="${c.id}">
+      <button class="nav-item ${currentView === 'chapter' && c.id === currentChapterId ? 'active' : ''}" data-id="${c.id}">
         <span class="nav-num">${c.id}</span>
         <div class="nav-titles">
           <span class="nav-zh">${c.zhTitle}</span>
@@ -412,6 +548,7 @@
     chapterNav.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => {
         stopAutoplay();
+        currentView = 'chapter';
         currentChapterId = btn.dataset.id;
         vocabSearch = '';
         vocabView = 'list';
@@ -420,12 +557,42 @@
         flashcardSpeechFeedback = '';
         dictationCurrent = null;
         renderNav();
-        renderChapter();
+        renderMain();
         updateChatBadge();
         closeSidebar();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
     });
+  }
+
+  if (finalExamNavBtn) {
+    finalExamNavBtn.addEventListener('click', () => {
+      stopAutoplay();
+      currentView = 'finalExam';
+      renderNav();
+      renderMain();
+      updateChatBadge();
+      closeSidebar();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+
+  if (ebookNavBtn) {
+    ebookNavBtn.addEventListener('click', () => {
+      stopAutoplay();
+      currentView = 'ebook';
+      renderNav();
+      renderMain();
+      updateChatBadge();
+      closeSidebar();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+
+  function renderMain() {
+    if (currentView === 'finalExam') renderFinalExam();
+    else if (currentView === 'ebook') renderEbook();
+    else renderChapter();
   }
 
   function renderMaskToolbar() {
@@ -1040,7 +1207,7 @@
 
   // Keyboard shortcuts for Flashcard mode
   document.addEventListener('keydown', (e) => {
-    if (currentTab !== 'vocab' || vocabView !== 'flashcard') return;
+    if (currentView !== 'chapter' || currentTab !== 'vocab' || vocabView !== 'flashcard') return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
 
     const ch = getCurrentChapter();
@@ -1080,8 +1247,1236 @@
     }
   });
 
+  // ==================== Final Exam Review Hub ====================
+  function shuffleArr(arr) {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  // 小考 1~5（L1~L5）單字池
+  function getL1toL5VocabPool() {
+    const pool = [];
+    for (const ch of chapters) {
+      if (['L1', 'L2', 'L3', 'L4', 'L5'].includes(ch.id)) {
+        for (const v of ch.vocab) {
+          pool.push({ ...v, lesson: ch.id });
+        }
+      }
+    }
+    return pool;
+  }
+
+  function checkKrMatch(userVal, targetKr) {
+    const u = normalizeKr(userVal);
+    if (!u) return false;
+    const parts = String(targetKr || '')
+      .split('/')
+      .map(normalizeKr)
+      .filter(Boolean);
+    return parts.some((p) => u === p);
+  }
+
+  function checkZhMatch(userVal, targetZh) {
+    const u = String(userVal || '')
+      .replace(/[。，、！!？?\s（）()]/g, '')
+      .trim();
+    if (!u) return false;
+    const parts = String(targetZh || '')
+      .split(/[／/、，,；;]+/)
+      .map((s) => s.replace(/[。！!？?\s（）()]/g, '').trim())
+      .filter(Boolean);
+    return parts.some((p) => p === u || (u.length >= 2 && (p.includes(u) || u.includes(p))));
+  }
+
+  function generateMockPaper() {
+    const grammar = shuffleArr(examData.grammarBank).slice(0, 10);
+    const transShuffled = shuffleArr(examData.translationBank);
+    const kr2zh = transShuffled.slice(0, 5);
+    const zh2kr = transShuffled.slice(5, 10);
+    const vocabShuffled = shuffleArr(getL1toL5VocabPool());
+    const vocabKr2Zh = vocabShuffled.slice(0, 5);
+    const vocabZh2Kr = vocabShuffled.slice(5, 10);
+
+    mockPaper = { grammar, kr2zh, zh2kr, vocabKr2Zh, vocabZh2Kr };
+    mockAnswers = { grammar: {}, kr2zh: {}, zh2kr: {}, vocabKr2Zh: {}, vocabZh2Kr: {} };
+    mockSelfGrade = { kr2zh: {}, zh2kr: {}, vocabKr2Zh: {} };
+    mockHints = {};
+    mockSubmitted = false;
+  }
+
+  function generateQuickVocabSet() {
+    const shuffled = shuffleArr(getL1toL5VocabPool());
+    quickVocabSet = {
+      kr2zh: shuffled.slice(0, 5),
+      zh2kr: shuffled.slice(5, 10)
+    };
+    quickVocabAns = { kr2zh: {}, zh2kr: {} };
+    quickVocabSubmitted = false;
+  }
+
+  function askAiWithPrompt(promptText) {
+    chatDrawer.classList.add('open');
+    sendUserMessage(promptText);
+  }
+
+  function getFilteredTransList() {
+    let list = examData.translationBank.filter(
+      (t) => transLessonFilter === 'ALL' || t.lesson === transLessonFilter
+    );
+    if (transOnlyUnmastered) {
+      list = list.filter((t) => !transDoneSet.has(t.id));
+    }
+    return list;
+  }
+
+  function renderFinalExam() {
+    if (!mockPaper) generateMockPaper();
+    if (!quickVocabSet) generateQuickVocabSet();
+
+    const chkDone = examData.checklist.filter((c) => checklistSet.has(c.id)).length;
+    const chkPct = examData.checklist.length
+      ? Math.round((chkDone / examData.checklist.length) * 100)
+      : 0;
+
+    let tabBody = '';
+
+    if (examTab === 'cheatsheet') {
+      const filteredGrammar = examData.grammarCheatSheet.filter(
+        (g) => cheatLessonFilter === 'ALL' || g.lesson === cheatLessonFilter
+      );
+      tabBody = `
+        <div class="card">
+          <div class="card-header-row">
+            <h3>✅ 期末考複習檢核清單（${chkDone} / ${examData.checklist.length} · ${chkPct}%）</h3>
+          </div>
+          <div class="mastery-bar-wrap" style="margin-bottom:12px">
+            <div class="mastery-bar-fill" style="width:${chkPct}%"></div>
+          </div>
+          <div class="checklist-list">
+            ${examData.checklist
+              .map((c) => {
+                const checked = checklistSet.has(c.id);
+                return `
+                  <label class="checklist-item ${checked ? 'checked' : ''}">
+                    <input type="checkbox" data-chk="${c.id}" ${checked ? 'checked' : ''} />
+                    <span>${escapeHtml(c.label)}</span>
+                  </label>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>📌 一頁看懂：第 1–6 課 18 個必考語法總表</h3>
+          <div class="filter-pills" style="margin-top:10px">
+            ${['ALL', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6']
+              .map(
+                (l) =>
+                  `<button class="filter-pill ${cheatLessonFilter === l ? 'active' : ''}" data-cheat-filter="${l}">${
+                    l === 'ALL' ? '全部 (L1–L6)' : l
+                  }</button>`
+              )
+              .join('')}
+          </div>
+          <div class="cheat-table-wrap">
+            <table class="cheat-table">
+              <thead>
+                <tr>
+                  <th>課別</th>
+                  <th>語法公式</th>
+                  <th>意思與接續要點</th>
+                  <th>代表例句 ＆ 必考陷阱</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredGrammar
+                  .map(
+                    (g) => `
+                  <tr>
+                    <td><span class="lesson-badge">${g.lesson}</span></td>
+                    <td><strong>${escapeHtml(g.formula)}</strong></td>
+                    <td>
+                      <div style="font-weight:600;margin-bottom:3px">${escapeHtml(g.meaning)}</div>
+                      <div style="color:var(--text-muted);font-size:0.82rem">${escapeHtml(g.rule)}</div>
+                    </td>
+                    <td>
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                        <span style="font-weight:600">${escapeHtml(g.exampleKr)}</span>
+                        <button class="speak-btn" style="width:26px;height:26px;font-size:0.78rem" onclick="speakKorean('${escapeHtml(
+                          g.exampleKr
+                        ).replace(/'/g, "\\'")}')">🔊</button>
+                      </div>
+                      <div style="font-size:0.82rem;color:var(--text-muted)">${escapeHtml(g.exampleZh)}</div>
+                      <div class="trap-note">⚠️ 陷阱：${escapeHtml(g.trap)}</div>
+                    </td>
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🔢 必考數字與時間速查卡（黃金口訣：時用固有、分用漢字！）</h3>
+          <p class="grammar-summary" style="margin-top:6px">
+            固有數詞接量詞（개/병/잔/명/시）前 4 個必變形：<strong>하나→한、둘→두、셋→세、넷→네</strong>；金額 100/1,000/10,000 前<strong>不加 일</strong>。
+          </p>
+          <div class="cheat-table-wrap">
+            <table class="cheat-table">
+              <thead>
+                <tr>
+                  <th>數字範圍</th>
+                  <th>固有數詞（點鐘・個・瓶・杯・人）</th>
+                  <th>漢字數詞（分鐘・金額・樓層・日期）</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${examData.numberCheatSheet
+                  .map(
+                    (row) => `
+                  <tr>
+                    <td><strong>${escapeHtml(row.range)}</strong></td>
+                    <td>${escapeHtml(row.native)}</td>
+                    <td>${escapeHtml(row.sino)}</td>
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🗺️ 第 1–6 課考點地圖（發音 ＆ 文化）</h3>
+          <div class="cheat-table-wrap" style="margin-top:8px">
+            <table class="cheat-table">
+              <thead>
+                <tr>
+                  <th>課別</th>
+                  <th>主題</th>
+                  <th>必考語法公式</th>
+                  <th>發音與文化亮點</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${examData.examMap
+                  .map(
+                    (m) => `
+                  <tr>
+                    <td><span class="lesson-badge">${m.lesson}</span></td>
+                    <td><strong>${escapeHtml(m.title)}</strong></td>
+                    <td>${escapeHtml(m.grammar)}</td>
+                    <td>${escapeHtml(m.pronCulture)}</td>
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    } else if (examTab === 'mock') {
+      // Compute score if submitted
+      let scoreSummaryHtml = '';
+      if (mockSubmitted) {
+        const gOk = mockPaper.grammar.filter((q, i) => mockAnswers.grammar[i] === q.ans).length;
+        const kr2zhOk = mockPaper.kr2zh.filter((_, i) => mockSelfGrade.kr2zh[i] === true).length;
+        const zh2krOk = mockPaper.zh2kr.filter((q, i) => {
+          if (mockSelfGrade.zh2kr[i] !== undefined) return mockSelfGrade.zh2kr[i];
+          return checkKrMatch(mockAnswers.zh2kr[i], q.kr);
+        }).length;
+        const vKrOk = mockPaper.vocabKr2Zh.filter((v, i) => {
+          if (mockSelfGrade.vocabKr2Zh[i] !== undefined) return mockSelfGrade.vocabKr2Zh[i];
+          return checkZhMatch(mockAnswers.vocabKr2Zh[i], v.zh);
+        }).length;
+        const vZhOk = mockPaper.vocabZh2Kr.filter((v, i) => checkKrMatch(mockAnswers.vocabZh2Kr[i], v.kr)).length;
+        const totalOk = gOk + kr2zhOk + zh2krOk + vKrOk + vZhOk;
+        const totalQ = 30;
+        const pct = Math.round((totalOk / totalQ) * 100);
+
+        scoreSummaryHtml = `
+          <div class="score-summary-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+              <div>
+                <div style="font-size:0.86rem;color:var(--text-muted);font-weight:600">📊 本回模擬考批改結果（韓翻中與同義詞可於下方微調自評）</div>
+                <div class="score-big">${totalOk} / ${totalQ} 題（${pct} 分）</div>
+                <div style="font-size:0.86rem;margin-top:4px">
+                  文法運用 ${gOk}/10 ｜ 韓翻中 ${kr2zhOk}/5 ｜ 中翻韓 ${zh2krOk}/5 ｜ 單詞(5韓5中) ${vKrOk + vZhOk}/10
+                </div>
+              </div>
+              <button id="askAiWrongMockBtn" class="btn-pink">🍡 請年糕老師講解本次錯題</button>
+            </div>
+          </div>
+        `;
+      }
+
+      tabBody = `
+        <div class="exam-paper-toolbar">
+          <div>
+            <strong>📝 高麗大學韓國語 1 期末模擬考卷（完全對齊真實題型）</strong>
+            <div style="font-size:0.82rem;color:var(--text-muted)">範圍：課文 L1–L6｜單詞 10 題嚴格取自小考 1–5（L1–L5）</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="regenMockBtn" class="btn-outline">🔄 重新隨機出卷</button>
+            <button id="submitMockBtn" class="btn-accent">${mockSubmitted ? '✅ 已批改（更新分數）' : '✅ 交卷批改'}</button>
+          </div>
+        </div>
+
+        ${scoreSummaryHtml}
+
+        <!-- Part 1: Grammar -->
+        <div class="exam-section-title">
+          <h3>一、文法運用（共 10 題｜L1–L6）</h3>
+          <span class="lesson-badge">選擇正確文法</span>
+        </div>
+        ${mockPaper.grammar
+          .map((q, idx) => {
+            const picked = mockAnswers.grammar[idx];
+            return `
+            <div class="exam-q-card">
+              <div class="exam-q-header">
+                <span class="lesson-badge">${q.lesson} · ${escapeHtml(q.tag)}</span>
+                <span style="font-size:0.8rem;color:var(--text-muted)">第 ${idx + 1} 題</span>
+              </div>
+              <div class="exam-q-text">${idx + 1}. ${escapeHtml(q.q)}</div>
+              <div class="exam-options">
+                ${q.options
+                  .map((opt, oIdx) => {
+                    let cls = '';
+                    if (mockSubmitted) {
+                      if (oIdx === q.ans) cls = 'correct';
+                      else if (picked === oIdx && oIdx !== q.ans) cls = 'wrong';
+                    } else if (picked === oIdx) {
+                      cls = 'selected';
+                    }
+                    return `<button class="exam-opt-btn ${cls}" data-mg-q="${idx}" data-mg-opt="${oIdx}">${['A', 'B', 'C', 'D'][oIdx]}. ${escapeHtml(opt)}</button>`;
+                  })
+                  .join('')}
+              </div>
+              ${
+                mockSubmitted
+                  ? `<div class="exam-answer-box ${picked === q.ans ? 'ok' : 'bad'}">
+                      <strong>${picked === q.ans ? '✅ 答對！' : `❌ 正解：${['A', 'B', 'C', 'D'][q.ans]}. ${escapeHtml(q.options[q.ans])}`}</strong>
+                      <div style="margin-top:4px">💡 ${escapeHtml(q.explain)}</div>
+                    </div>`
+                  : ''
+              }
+            </div>
+          `;
+          })
+          .join('')}
+
+        <!-- Part 2: KR -> ZH -->
+        <div class="exam-section-title">
+          <h3>二、韓翻中（共 5 題｜L1–L6 課文核心句）</h3>
+          <span class="lesson-badge">閱讀與語意</span>
+        </div>
+        ${mockPaper.kr2zh
+          .map((q, idx) => {
+            const val = mockAnswers.kr2zh[idx] || '';
+            const sg = mockSelfGrade.kr2zh[idx];
+            return `
+            <div class="exam-q-card">
+              <div class="exam-q-header">
+                <span class="lesson-badge">${q.lesson}</span>
+                <button class="speak-btn" onclick="speakKorean('${escapeHtml(q.kr).replace(/'/g, "\\'")}')">🔊</button>
+              </div>
+              <div class="exam-q-text">${idx + 1}. ${escapeHtml(q.kr)}</div>
+              <input class="exam-input" type="text" placeholder="輸入中文翻譯..." value="${escapeHtml(val)}" data-m-kr2zh="${idx}" />
+              ${
+                mockSubmitted
+                  ? `<div class="exam-answer-box ${sg === true ? 'ok' : sg === false ? 'bad' : ''}">
+                      <div><strong>參考譯文：</strong>${escapeHtml(q.zh)}</div>
+                      <div style="font-size:0.82rem;color:var(--text-muted);margin-top:3px">💡 考點：${escapeHtml(q.hint)}</div>
+                      <div class="self-grade-row">
+                        <span style="font-size:0.8rem;color:var(--text-muted)">自評：</span>
+                        <button class="grade-btn ${sg === true ? 'active-ok' : ''}" data-sg-part="kr2zh" data-sg-idx="${idx}" data-sg-val="1">⭕ 答對</button>
+                        <button class="grade-btn ${sg === false ? 'active-bad' : ''}" data-sg-part="kr2zh" data-sg-idx="${idx}" data-sg-val="0">❌ 需複習（進錯題本）</button>
+                      </div>
+                    </div>`
+                  : ''
+              }
+            </div>
+          `;
+          })
+          .join('')}
+
+        <!-- Part 3: ZH -> KR -->
+        <div class="exam-section-title">
+          <h3>三、中翻韓（共 5 題｜L1–L6 課文核心句）</h3>
+          <span class="lesson-badge">語序與助詞拼寫</span>
+        </div>
+        ${mockPaper.zh2kr
+          .map((q, idx) => {
+            const val = mockAnswers.zh2kr[idx] || '';
+            const autoOk = checkKrMatch(val, q.kr);
+            const finalOk = mockSelfGrade.zh2kr[idx] !== undefined ? mockSelfGrade.zh2kr[idx] : autoOk;
+            return `
+            <div class="exam-q-card">
+              <div class="exam-q-header">
+                <span class="lesson-badge">${q.lesson}</span>
+                <button class="btn-outline" style="padding:3px 9px;font-size:0.76rem" data-mhint="${idx}">${
+                  mockHints[idx] ? '隱藏提示' : '💡 文法提示'
+                }</button>
+              </div>
+              <div class="exam-q-text">${idx + 1}. ${escapeHtml(q.zh)}</div>
+              ${mockHints[idx] ? `<div style="font-size:0.82rem;color:var(--accent);margin-bottom:8px">💡 提示：${escapeHtml(q.hint)}</div>` : ''}
+              <input class="exam-input" type="text" placeholder="請輸入韓文句子..." value="${escapeHtml(val)}" data-m-zh2kr="${idx}" />
+              ${
+                mockSubmitted
+                  ? `<div class="exam-answer-box ${finalOk ? 'ok' : 'bad'}">
+                      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                        <strong>${finalOk ? '✅ 正確！' : '❌ 標準韓文：'}</strong>
+                        <span>${escapeHtml(q.kr)}</span>
+                        <button class="speak-btn" style="width:26px;height:26px;font-size:0.78rem" onclick="speakKorean('${escapeHtml(
+                          q.kr
+                        ).replace(/'/g, "\\'")}')">🔊</button>
+                      </div>
+                      <div style="font-size:0.82rem;color:var(--text-muted);margin-top:3px">💡 考點：${escapeHtml(q.hint)}</div>
+                      <div class="self-grade-row">
+                        <span style="font-size:0.8rem;color:var(--text-muted)">若為可接受寫法可手動改判：</span>
+                        <button class="grade-btn ${finalOk ? 'active-ok' : ''}" data-sg-part="zh2kr" data-sg-idx="${idx}" data-sg-val="1">⭕ 算對</button>
+                        <button class="grade-btn ${!finalOk ? 'active-bad' : ''}" data-sg-part="zh2kr" data-sg-idx="${idx}" data-sg-val="0">❌ 算錯</button>
+                      </div>
+                    </div>`
+                  : ''
+              }
+            </div>
+          `;
+          })
+          .join('')}
+
+        <!-- Part 4: 10 Vocab (5 KR->ZH + 5 ZH->KR from L1-L5) -->
+        <div class="exam-section-title">
+          <h3>四、單詞測驗（共 10 題：5 題韓翻中 ＋ 5 題中翻韓）</h3>
+          <span class="lesson-badge">嚴格取自小考 1–5（L1–L5）</span>
+        </div>
+        <div class="vocab-exam-grid">
+          <div class="exam-q-card">
+            <h4 style="margin-bottom:10px">（A）看韓文寫中文（5 題）</h4>
+            ${mockPaper.vocabKr2Zh
+              .map((v, idx) => {
+                const val = mockAnswers.vocabKr2Zh[idx] || '';
+                const autoOk = checkZhMatch(val, v.zh);
+                const finalOk = mockSelfGrade.vocabKr2Zh[idx] !== undefined ? mockSelfGrade.vocabKr2Zh[idx] : autoOk;
+                return `
+                <div style="margin-bottom:12px">
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+                    <span><strong>${idx + 1}. ${escapeHtml(v.kr)}</strong> <span class="lesson-badge">${v.lesson}</span></span>
+                    <button class="speak-btn" style="width:26px;height:26px;font-size:0.78rem" onclick="speakKorean('${escapeHtml(
+                      v.kr
+                    ).replace(/'/g, "\\'")}')">🔊</button>
+                  </div>
+                  <input class="exam-input" type="text" placeholder="輸入中文意思..." value="${escapeHtml(val)}" data-m-vkr="${idx}" />
+                  ${
+                    mockSubmitted
+                      ? `<div class="exam-answer-box ${finalOk ? 'ok' : 'bad'}" style="margin-top:4px;padding:7px 10px">
+                          <div>${finalOk ? '✅' : '❌'} 正解：<strong>${escapeHtml(v.zh)}</strong>（${escapeHtml(v.rom)}）</div>
+                          <div class="self-grade-row" style="margin-top:5px">
+                            <button class="grade-btn ${finalOk ? 'active-ok' : ''}" data-sg-part="vocabKr2Zh" data-sg-idx="${idx}" data-sg-val="1">⭕ 算對</button>
+                            <button class="grade-btn ${!finalOk ? 'active-bad' : ''}" data-sg-part="vocabKr2Zh" data-sg-idx="${idx}" data-sg-val="0">❌ 算錯</button>
+                          </div>
+                        </div>`
+                      : ''
+                  }
+                </div>
+              `;
+              })
+              .join('')}
+          </div>
+
+          <div class="exam-q-card">
+            <h4 style="margin-bottom:10px">（B）看中文寫韓文（5 題）</h4>
+            ${mockPaper.vocabZh2Kr
+              .map((v, idx) => {
+                const val = mockAnswers.vocabZh2Kr[idx] || '';
+                const ok = checkKrMatch(val, v.kr);
+                return `
+                <div style="margin-bottom:12px">
+                  <div style="margin-bottom:4px">
+                    <strong>${idx + 6}. ${escapeHtml(v.zh)}</strong> <span class="lesson-badge">${v.lesson}</span>
+                  </div>
+                  <input class="exam-input" type="text" placeholder="輸入韓文拼寫..." value="${escapeHtml(val)}" data-m-vzh="${idx}" />
+                  ${
+                    mockSubmitted
+                      ? `<div class="exam-answer-box ${ok ? 'ok' : 'bad'}" style="margin-top:4px;padding:7px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px">
+                          <span>${ok ? '✅' : '❌'} 正解：<strong>${escapeHtml(v.kr)}</strong>（${escapeHtml(v.rom)}）</span>
+                          <button class="speak-btn" style="width:26px;height:26px;font-size:0.78rem" onclick="speakKorean('${escapeHtml(
+                            v.kr
+                          ).replace(/'/g, "\\'")}')">🔊</button>
+                        </div>`
+                      : ''
+                  }
+                </div>
+              `;
+              })
+              .join('')}
+          </div>
+        </div>
+
+        <div style="text-align:center;margin:20px 0">
+          <button id="submitMockBtnBottom" class="btn-accent" style="padding:12px 28px;font-size:1rem">
+            ${mockSubmitted ? '✅ 重新計算成績' : '✅ 交卷批改並將錯題加入錯題本'}
+          </button>
+        </div>
+      `;
+    } else if (examTab === 'translation') {
+      const list = getFilteredTransList();
+      if (transIdx >= list.length) transIdx = 0;
+      const cur = list[transIdx];
+      const doneCount = examData.translationBank.filter((t) => transDoneSet.has(t.id)).length;
+
+      let drillCardHtml = '';
+      if (!cur) {
+        drillCardHtml = `
+          <div class="trans-drill-card" style="text-align:center;padding:34px">
+            <h3>🎉 這個篩選範圍的句子全部熟練了！</h3>
+            <p style="color:var(--text-muted);margin-top:6px">可以取消「只練未熟練」或切換其他課別繼續刷題。</p>
+          </div>
+        `;
+      } else {
+        const isDone = transDoneSet.has(cur.id);
+        const promptText = transMode === 'zh2kr' ? cur.zh : cur.kr;
+        const answerText = transMode === 'zh2kr' ? cur.kr : cur.zh;
+        const matchOk = transMode === 'zh2kr' ? checkKrMatch(transUserInput, cur.kr) : checkZhMatch(transUserInput, cur.zh);
+
+        drillCardHtml = `
+          <div class="trans-drill-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="lesson-badge">${cur.lesson}</span>
+                <span style="font-size:0.84rem;color:var(--text-muted)">第 ${transIdx + 1} / ${list.length} 題（總熟練 ${doneCount}/${examData.translationBank.length}）</span>
+              </div>
+              <div style="display:flex;gap:6px">
+                ${transMode === 'kr2zh' ? `<button class="speak-btn" onclick="speakKorean('${escapeHtml(cur.kr).replace(/'/g, "\\'")}')">🔊</button>` : ''}
+                <button id="transStarBtn" class="btn-outline ${isDone ? 'active' : ''}">${isDone ? '⭐ 已熟練' : '☆ 標記熟練'}</button>
+                <button id="transAddWrongBtn" class="btn-outline">📕 加入錯題本</button>
+              </div>
+            </div>
+
+            <div class="trans-prompt-big">${escapeHtml(promptText)}</div>
+
+            <input id="transInput" class="exam-input" type="text" placeholder="${
+              transMode === 'zh2kr' ? '試著打出韓文句子（或心裡默唸後直接看答案）...' : '試著輸入中文翻譯（或心裡默唸後直接看答案）...'
+            }" value="${escapeHtml(transUserInput)}" />
+
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">
+              <button id="transHintBtn" class="btn-outline">${transShowHint ? '隱藏提示' : '💡 文法提示'}</button>
+              <button id="transRevealBtn" class="btn-accent">${transShowAns ? '隱藏答案' : '👁️ 核對標準答案'}</button>
+              <button id="transPrevBtn" class="btn-outline">← 上一題</button>
+              <button id="transNextBtn" class="btn-outline">下一題 →</button>
+              <button id="transRandBtn" class="btn-outline">🔀 隨機一題</button>
+            </div>
+
+            ${
+              transShowHint
+                ? `<div class="exam-answer-box" style="margin-top:12px">💡 <strong>文法／句型提示：</strong>${escapeHtml(cur.hint)}</div>`
+                : ''
+            }
+
+            ${
+              transShowAns
+                ? `<div class="exam-answer-box ${transUserInput.trim() ? (matchOk ? 'ok' : 'bad') : ''}" style="margin-top:12px">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+                      <strong>${transUserInput.trim() ? (matchOk ? '🎉 核對正確！' : '📌 標準答案：') : '✅ 標準答案：'}</strong>
+                      <span style="font-size:1.05rem;font-weight:700">${escapeHtml(answerText)}</span>
+                      <button class="speak-btn" style="width:28px;height:28px;font-size:0.82rem" onclick="speakKorean('${escapeHtml(
+                        cur.kr
+                      ).replace(/'/g, "\\'")}')">🔊</button>
+                    </div>
+                    <div style="font-size:0.84rem;color:var(--text-muted)">💡 考點提示：${escapeHtml(cur.hint)}</div>
+                  </div>`
+                : ''
+            }
+          </div>
+        `;
+      }
+
+      tabBody = `
+        <div class="card">
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px">
+            <div class="filter-pills" style="margin-bottom:0">
+              <button class="filter-pill ${transMode === 'zh2kr' ? 'active' : ''}" data-tmode="zh2kr">🇹🇼→🇰🇷 中翻韓特訓</button>
+              <button class="filter-pill ${transMode === 'kr2zh' ? 'active' : ''}" data-tmode="kr2zh">🇰🇷→🇹🇼 韓翻中特訓</button>
+            </div>
+            <label style="font-size:0.84rem;display:flex;align-items:center;gap:6px;cursor:pointer">
+              <input id="transUnmasteredChk" type="checkbox" ${transOnlyUnmastered ? 'checked' : ''} />
+              🎯 只練未熟練
+            </label>
+          </div>
+          <div class="filter-pills" style="margin-bottom:0">
+            ${['ALL', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6']
+              .map(
+                (l) =>
+                  `<button class="filter-pill ${transLessonFilter === l ? 'active' : ''}" data-tfilter="${l}">${
+                    l === 'ALL' ? '全部 (42句)' : l
+                  }</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+        ${drillCardHtml}
+      `;
+    } else if (examTab === 'wrongbook') {
+      const qvKrOk = quickVocabSubmitted
+        ? quickVocabSet.kr2zh.filter((v, i) => checkZhMatch(quickVocabAns.kr2zh[i], v.zh)).length
+        : 0;
+      const qvZhOk = quickVocabSubmitted
+        ? quickVocabSet.zh2kr.filter((v, i) => checkKrMatch(quickVocabAns.zh2kr[i], v.kr)).length
+        : 0;
+
+      const filteredWrongs = wrongBook.filter((w) => wrongBookFilter === 'ALL' || w.type === wrongBookFilter);
+
+      tabBody = `
+        <!-- Quick L1-L5 10-word drill -->
+        <div class="card">
+          <div class="card-header-row">
+            <h3>⚡ 小考 1–5（L1–L5）必考 10 單詞快刷（5 韓翻中 ＋ 5 中翻韓）</h3>
+            <div style="display:flex;gap:6px">
+              <button id="regenQuickVocabBtn" class="btn-outline">🔄 換一組 10 題</button>
+              <button id="submitQuickVocabBtn" class="btn-accent">✅ 批改這 10 題</button>
+            </div>
+          </div>
+          ${
+            quickVocabSubmitted
+              ? `<div class="exam-answer-box ${qvKrOk + qvZhOk >= 8 ? 'ok' : 'bad'}" style="margin-bottom:12px">
+                  <strong>本次單詞快刷得分：${qvKrOk + qvZhOk} / 10</strong>（韓翻中 ${qvKrOk}/5，中翻韓 ${qvZhOk}/5；答錯的已自動收入下方錯題本！）
+                </div>`
+              : ''
+          }
+          <div class="vocab-exam-grid">
+            <div>
+              <h4 style="margin-bottom:8px;font-size:0.92rem">🇰🇷→🇹🇼 看韓文寫中文（5 題）</h4>
+              ${quickVocabSet.kr2zh
+                .map((v, i) => {
+                  const val = quickVocabAns.kr2zh[i] || '';
+                  const ok = checkZhMatch(val, v.zh);
+                  return `
+                  <div style="margin-bottom:9px">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:3px">
+                      <span><strong>${i + 1}. ${escapeHtml(v.kr)}</strong> <span class="lesson-badge">${v.lesson}</span></span>
+                      <button class="speak-btn" style="width:24px;height:24px;font-size:0.75rem" onclick="speakKorean('${escapeHtml(
+                        v.kr
+                      ).replace(/'/g, "\\'")}')">🔊</button>
+                    </div>
+                    <input class="exam-input" style="margin-bottom:3px;padding:7px 10px" type="text" placeholder="輸入中文..." value="${escapeHtml(val)}" data-qv-kr="${i}" />
+                    ${
+                      quickVocabSubmitted
+                        ? `<div style="font-size:0.8rem;color:${ok ? '#16a34a' : '#dc2626'}">${ok ? '✅' : '❌'} ${escapeHtml(v.zh)}（${escapeHtml(v.rom)}）</div>`
+                        : ''
+                    }
+                  </div>
+                `;
+                })
+                .join('')}
+            </div>
+            <div>
+              <h4 style="margin-bottom:8px;font-size:0.92rem">🇹🇼→🇰🇷 看中文寫韓文（5 題）</h4>
+              ${quickVocabSet.zh2kr
+                .map((v, i) => {
+                  const val = quickVocabAns.zh2kr[i] || '';
+                  const ok = checkKrMatch(val, v.kr);
+                  return `
+                  <div style="margin-bottom:9px">
+                    <div style="margin-bottom:3px"><strong>${i + 6}. ${escapeHtml(v.zh)}</strong> <span class="lesson-badge">${v.lesson}</span></div>
+                    <input class="exam-input" style="margin-bottom:3px;padding:7px 10px" type="text" placeholder="輸入韓文..." value="${escapeHtml(val)}" data-qv-zh="${i}" />
+                    ${
+                      quickVocabSubmitted
+                        ? `<div style="font-size:0.8rem;color:${ok ? '#16a34a' : '#dc2626'}">${ok ? '✅' : '❌'} ${escapeHtml(v.kr)}（${escapeHtml(v.rom)}）</div>`
+                        : ''
+                    }
+                  </div>
+                `;
+                })
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <!-- Wrong Book -->
+        <div class="card">
+          <div class="card-header-row">
+            <h3>📕 我的期末錯題本（共 ${wrongBook.length} 題）</h3>
+            ${wrongBook.length ? `<button id="clearWrongBookBtn" class="btn-outline">🗑️ 清空錯題本</button>` : ''}
+          </div>
+          <div class="filter-pills" style="margin-top:8px">
+            ${[
+              ['ALL', '全部'],
+              ['grammar', '文法運用'],
+              ['translation', '韓中翻譯'],
+              ['vocab', '小考單詞']
+            ]
+              .map(
+                ([k, lbl]) =>
+                  `<button class="filter-pill ${wrongBookFilter === k ? 'active' : ''}" data-wb-filter="${k}">${lbl}</button>`
+              )
+              .join('')}
+          </div>
+          ${
+            filteredWrongs.length === 0
+              ? `<p style="color:var(--text-muted);font-size:0.9rem;padding:12px 0">目前沒有錯題！寫完「期末模擬考卷」或「單詞快刷」後，答錯的題目會自動集中到這裡方便考前衝刺。</p>`
+              : filteredWrongs
+                  .map(
+                    (w) => `
+                  <div class="wrong-book-item">
+                    <div class="wrong-book-header">
+                      <div>
+                        <span class="lesson-badge">${escapeHtml(w.lesson || 'L1-6')}</span>
+                        <span style="font-size:0.78rem;color:var(--text-muted);margin-left:6px">${
+                          w.type === 'grammar' ? '文法運用' : w.type === 'translation' ? '韓中翻譯' : '小考單詞'
+                        }</span>
+                      </div>
+                      <div style="display:flex;gap:6px">
+                        <button class="btn-outline" style="padding:3px 9px;font-size:0.76rem" data-wb-ask="${escapeHtml(w.id)}">🍡 問年糕老師</button>
+                        <button class="btn-outline" style="padding:3px 9px;font-size:0.76rem" data-wb-del="${escapeHtml(w.id)}">✅ 已訂正</button>
+                      </div>
+                    </div>
+                    <div style="font-weight:600;margin-bottom:4px">題目：${escapeHtml(w.prompt)}</div>
+                    <div style="color:var(--accent);font-weight:600;font-size:0.9rem">正解：${escapeHtml(w.answer)}</div>
+                    ${w.explain ? `<div style="font-size:0.82rem;color:var(--text-muted);margin-top:3px">💡 ${escapeHtml(w.explain)}</div>` : ''}
+                  </div>
+                `
+                  )
+                  .join('')
+          }
+        </div>
+      `;
+    }
+
+    chapterContainer.innerHTML = `
+      <div class="exam-hero">
+        <h2>🎯 高麗大學韓國語 1 · 期末考衝刺專區（第 1–6 課）</h2>
+        <p class="exam-hero-sub">依據期末考四大題型與精華講義量身打造：考前速查、真實模擬卷、雙向翻譯特訓、小考 1–5 單詞快刷與錯題本。</p>
+        <div class="exam-scope-grid">
+          <div class="scope-pill-card">
+            <div class="scope-num">Part 1</div>
+            <div class="scope-title">📌 文法運用</div>
+            <div class="scope-desc">L1–L6 共 18 個必考公式與陷阱</div>
+          </div>
+          <div class="scope-pill-card">
+            <div class="scope-num">Part 2</div>
+            <div class="scope-title">🇰🇷→🇹🇼 韓翻中</div>
+            <div class="scope-desc">課文 1–6 核心對話與短文</div>
+          </div>
+          <div class="scope-pill-card">
+            <div class="scope-num">Part 3</div>
+            <div class="scope-title">🇹🇼→🇰🇷 中翻韓</div>
+            <div class="scope-desc">SOV 語序、助詞與時態實戰</div>
+          </div>
+          <div class="scope-pill-card">
+            <div class="scope-num">Part 4</div>
+            <div class="scope-title">📝 10 單詞測驗</div>
+            <div class="scope-desc">5 中文＋5 韓文（取自小考 1–5）</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn ${examTab === 'cheatsheet' ? 'active' : ''}" data-etab="cheatsheet">📋 考前速查總表</button>
+        <button class="tab-btn ${examTab === 'mock' ? 'active' : ''}" data-etab="mock">📝 期末模擬考卷</button>
+        <button class="tab-btn ${examTab === 'translation' ? 'active' : ''}" data-etab="translation">🔄 韓翻中 / 中翻韓特訓</button>
+        <button class="tab-btn ${examTab === 'wrongbook' ? 'active' : ''}" data-etab="wrongbook">📕 錯題本＆小考 1–5 單詞 (${wrongBook.length})</button>
+      </div>
+
+      ${tabBody}
+    `;
+
+    // Bind Exam Tabs
+    chapterContainer.querySelectorAll('[data-etab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        stopAutoplay();
+        examTab = btn.dataset.etab;
+        renderFinalExam();
+      });
+    });
+
+    // Bind Cheat Sheet events
+    chapterContainer.querySelectorAll('[data-chk]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const id = cb.dataset.chk;
+        if (cb.checked) checklistSet.add(id);
+        else checklistSet.delete(id);
+        saveChecklist();
+        renderFinalExam();
+      });
+    });
+    chapterContainer.querySelectorAll('[data-cheat-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        cheatLessonFilter = btn.dataset.cheatFilter;
+        renderFinalExam();
+      });
+    });
+
+    // Bind Mock Exam events
+    const regenMockBtn = document.getElementById('regenMockBtn');
+    if (regenMockBtn) {
+      regenMockBtn.addEventListener('click', () => {
+        generateMockPaper();
+        renderFinalExam();
+      });
+    }
+
+    function submitMockExam() {
+      mockSubmitted = true;
+      // Auto-record wrong items into wrongBook
+      mockPaper.grammar.forEach((q, idx) => {
+        if (mockAnswers.grammar[idx] !== q.ans) {
+          addToWrongBook({
+            id: q.id,
+            type: 'grammar',
+            lesson: q.lesson,
+            prompt: q.q,
+            answer: q.options[q.ans],
+            explain: q.explain
+          });
+        }
+      });
+      mockPaper.zh2kr.forEach((q, idx) => {
+        const ok = mockSelfGrade.zh2kr[idx] !== undefined ? mockSelfGrade.zh2kr[idx] : checkKrMatch(mockAnswers.zh2kr[idx], q.kr);
+        if (!ok) {
+          addToWrongBook({
+            id: `zh2kr-${q.id}`,
+            type: 'translation',
+            lesson: q.lesson,
+            prompt: `【中翻韓】${q.zh}`,
+            answer: q.kr,
+            explain: q.hint
+          });
+        }
+      });
+      mockPaper.vocabKr2Zh.forEach((v, idx) => {
+        const ok = mockSelfGrade.vocabKr2Zh[idx] !== undefined ? mockSelfGrade.vocabKr2Zh[idx] : checkZhMatch(mockAnswers.vocabKr2Zh[idx], v.zh);
+        if (!ok) {
+          addToWrongBook({
+            id: `vkr-${v.lesson}-${v.kr}`,
+            type: 'vocab',
+            lesson: v.lesson,
+            prompt: `【韓翻中單詞】${v.kr}`,
+            answer: `${v.zh}（${v.rom}）`,
+            explain: `小考 ${v.lesson} 必背單字`
+          });
+        }
+      });
+      mockPaper.vocabZh2Kr.forEach((v, idx) => {
+        if (!checkKrMatch(mockAnswers.vocabZh2Kr[idx], v.kr)) {
+          addToWrongBook({
+            id: `vzh-${v.lesson}-${v.kr}`,
+            type: 'vocab',
+            lesson: v.lesson,
+            prompt: `【中翻韓單詞】${v.zh}`,
+            answer: `${v.kr}（${v.rom}）`,
+            explain: `小考 ${v.lesson} 必背單字`
+          });
+        }
+      });
+      renderFinalExam();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    const submitMockBtn = document.getElementById('submitMockBtn');
+    const submitMockBtnBottom = document.getElementById('submitMockBtnBottom');
+    if (submitMockBtn) submitMockBtn.addEventListener('click', submitMockExam);
+    if (submitMockBtnBottom) submitMockBtnBottom.addEventListener('click', submitMockExam);
+
+    chapterContainer.querySelectorAll('[data-mg-q]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        mockAnswers.grammar[parseInt(btn.dataset.mgQ, 10)] = parseInt(btn.dataset.mgOpt, 10);
+        renderFinalExam();
+      });
+    });
+    chapterContainer.querySelectorAll('[data-m-kr2zh]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        mockAnswers.kr2zh[parseInt(inp.dataset.mKr2zh, 10)] = inp.value;
+      });
+    });
+    chapterContainer.querySelectorAll('[data-m-zh2kr]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        mockAnswers.zh2kr[parseInt(inp.dataset.mZh2kr, 10)] = inp.value;
+      });
+    });
+    chapterContainer.querySelectorAll('[data-m-vkr]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        mockAnswers.vocabKr2Zh[parseInt(inp.dataset.mVkr, 10)] = inp.value;
+      });
+    });
+    chapterContainer.querySelectorAll('[data-m-vzh]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        mockAnswers.vocabZh2Kr[parseInt(inp.dataset.mVzh, 10)] = inp.value;
+      });
+    });
+    chapterContainer.querySelectorAll('[data-mhint]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.mhint, 10);
+        mockHints[idx] = !mockHints[idx];
+        renderFinalExam();
+      });
+    });
+    chapterContainer.querySelectorAll('[data-sg-part]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const part = btn.dataset.sgPart;
+        const idx = parseInt(btn.dataset.sgIdx, 10);
+        const val = btn.dataset.sgVal === '1';
+        mockSelfGrade[part][idx] = val;
+        if (!val && part === 'kr2zh') {
+          const q = mockPaper.kr2zh[idx];
+          addToWrongBook({
+            id: `kr2zh-${q.id}`,
+            type: 'translation',
+            lesson: q.lesson,
+            prompt: `【韓翻中】${q.kr}`,
+            answer: q.zh,
+            explain: q.hint
+          });
+        }
+        renderFinalExam();
+      });
+    });
+
+    const askAiWrongMockBtn = document.getElementById('askAiWrongMockBtn');
+    if (askAiWrongMockBtn) {
+      askAiWrongMockBtn.addEventListener('click', () => {
+        const wrongs = [];
+        mockPaper.grammar.forEach((q, i) => {
+          if (mockAnswers.grammar[i] !== q.ans) wrongs.push(`文法：${q.q}（正解：${q.options[q.ans]}）`);
+        });
+        mockPaper.zh2kr.forEach((q, i) => {
+          const ok = mockSelfGrade.zh2kr[i] !== undefined ? mockSelfGrade.zh2kr[i] : checkKrMatch(mockAnswers.zh2kr[i], q.kr);
+          if (!ok) wrongs.push(`中翻韓：「${q.zh}」→ 正解「${q.kr}」（我寫：${mockAnswers.zh2kr[i] || '空白'}）`);
+        });
+        if (!wrongs.length) {
+          askAiWithPrompt('我剛剛期末模擬考文法跟中翻韓都全對了！請給我 2 題高難度 L1~L6 陷阱中翻韓挑戰題！');
+        } else {
+          askAiWithPrompt(
+            `年糕老師，這是我剛剛期末模擬考答錯的題目，請幫我逐題用超好懂的方式講解考點與記憶口訣：\n${wrongs.slice(0, 6).join('\n')}`
+          );
+        }
+      });
+    }
+
+    // Bind Translation Drill events
+    chapterContainer.querySelectorAll('[data-tmode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        transMode = btn.dataset.tmode;
+        transShowHint = false;
+        transShowAns = false;
+        transUserInput = '';
+        renderFinalExam();
+      });
+    });
+    chapterContainer.querySelectorAll('[data-tfilter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        transLessonFilter = btn.dataset.tfilter;
+        transIdx = 0;
+        transShowHint = false;
+        transShowAns = false;
+        transUserInput = '';
+        renderFinalExam();
+      });
+    });
+    const transUnmasteredChk = document.getElementById('transUnmasteredChk');
+    if (transUnmasteredChk) {
+      transUnmasteredChk.addEventListener('change', () => {
+        transOnlyUnmastered = transUnmasteredChk.checked;
+        transIdx = 0;
+        transShowHint = false;
+        transShowAns = false;
+        transUserInput = '';
+        renderFinalExam();
+      });
+    }
+    const transInput = document.getElementById('transInput');
+    if (transInput) {
+      transInput.addEventListener('input', () => {
+        transUserInput = transInput.value;
+      });
+    }
+    const transHintBtn = document.getElementById('transHintBtn');
+    if (transHintBtn) {
+      transHintBtn.addEventListener('click', () => {
+        transShowHint = !transShowHint;
+        renderFinalExam();
+      });
+    }
+    const transRevealBtn = document.getElementById('transRevealBtn');
+    if (transRevealBtn) {
+      transRevealBtn.addEventListener('click', () => {
+        transShowAns = !transShowAns;
+        renderFinalExam();
+      });
+    }
+    const transPrevBtn = document.getElementById('transPrevBtn');
+    if (transPrevBtn) {
+      transPrevBtn.addEventListener('click', () => {
+        const list = getFilteredTransList();
+        transIdx = (transIdx - 1 + list.length) % Math.max(1, list.length);
+        transShowHint = false;
+        transShowAns = false;
+        transUserInput = '';
+        renderFinalExam();
+      });
+    }
+    const transNextBtn = document.getElementById('transNextBtn');
+    if (transNextBtn) {
+      transNextBtn.addEventListener('click', () => {
+        const list = getFilteredTransList();
+        transIdx = (transIdx + 1) % Math.max(1, list.length);
+        transShowHint = false;
+        transShowAns = false;
+        transUserInput = '';
+        renderFinalExam();
+      });
+    }
+    const transRandBtn = document.getElementById('transRandBtn');
+    if (transRandBtn) {
+      transRandBtn.addEventListener('click', () => {
+        const list = getFilteredTransList();
+        transIdx = Math.floor(Math.random() * Math.max(1, list.length));
+        transShowHint = false;
+        transShowAns = false;
+        transUserInput = '';
+        renderFinalExam();
+      });
+    }
+    const transStarBtn = document.getElementById('transStarBtn');
+    if (transStarBtn) {
+      transStarBtn.addEventListener('click', () => {
+        const list = getFilteredTransList();
+        const cur = list[transIdx];
+        if (cur) {
+          if (transDoneSet.has(cur.id)) transDoneSet.delete(cur.id);
+          else transDoneSet.add(cur.id);
+          saveTransDone();
+          renderFinalExam();
+        }
+      });
+    }
+    const transAddWrongBtn = document.getElementById('transAddWrongBtn');
+    if (transAddWrongBtn) {
+      transAddWrongBtn.addEventListener('click', () => {
+        const list = getFilteredTransList();
+        const cur = list[transIdx];
+        if (cur) {
+          addToWrongBook({
+            id: `${transMode}-${cur.id}`,
+            type: 'translation',
+            lesson: cur.lesson,
+            prompt: transMode === 'zh2kr' ? `【中翻韓】${cur.zh}` : `【韓翻中】${cur.kr}`,
+            answer: transMode === 'zh2kr' ? cur.kr : cur.zh,
+            explain: cur.hint
+          });
+          renderFinalExam();
+        }
+      });
+    }
+
+    // Bind Quick Vocab & Wrong Book events
+    const regenQuickVocabBtn = document.getElementById('regenQuickVocabBtn');
+    if (regenQuickVocabBtn) {
+      regenQuickVocabBtn.addEventListener('click', () => {
+        generateQuickVocabSet();
+        renderFinalExam();
+      });
+    }
+    const submitQuickVocabBtn = document.getElementById('submitQuickVocabBtn');
+    if (submitQuickVocabBtn) {
+      submitQuickVocabBtn.addEventListener('click', () => {
+        quickVocabSubmitted = true;
+        quickVocabSet.kr2zh.forEach((v, i) => {
+          if (!checkZhMatch(quickVocabAns.kr2zh[i], v.zh)) {
+            addToWrongBook({
+              id: `vkr-${v.lesson}-${v.kr}`,
+              type: 'vocab',
+              lesson: v.lesson,
+              prompt: `【韓翻中單詞】${v.kr}`,
+              answer: `${v.zh}（${v.rom}）`,
+              explain: `小考 ${v.lesson} 必背單字`
+            });
+          }
+        });
+        quickVocabSet.zh2kr.forEach((v, i) => {
+          if (!checkKrMatch(quickVocabAns.zh2kr[i], v.kr)) {
+            addToWrongBook({
+              id: `vzh-${v.lesson}-${v.kr}`,
+              type: 'vocab',
+              lesson: v.lesson,
+              prompt: `【中翻韓單詞】${v.zh}`,
+              answer: `${v.kr}（${v.rom}）`,
+              explain: `小考 ${v.lesson} 必背單字`
+            });
+          }
+        });
+        renderFinalExam();
+      });
+    }
+    chapterContainer.querySelectorAll('[data-qv-kr]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        quickVocabAns.kr2zh[parseInt(inp.dataset.qvKr, 10)] = inp.value;
+      });
+    });
+    chapterContainer.querySelectorAll('[data-qv-zh]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        quickVocabAns.zh2kr[parseInt(inp.dataset.qvZh, 10)] = inp.value;
+      });
+    });
+    chapterContainer.querySelectorAll('[data-wb-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        wrongBookFilter = btn.dataset.wbFilter;
+        renderFinalExam();
+      });
+    });
+    chapterContainer.querySelectorAll('[data-wb-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        removeFromWrongBook(btn.dataset.wbDel);
+        renderFinalExam();
+      });
+    });
+    chapterContainer.querySelectorAll('[data-wb-ask]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = wrongBook.find((w) => w.id === btn.dataset.wbAsk);
+        if (item) {
+          askAiWithPrompt(
+            `年糕老師，請幫我詳細講解這道期末錯題，並給我 1 個類似例句練習：\n題目：${item.prompt}\n正解：${item.answer}`
+          );
+        }
+      });
+    });
+    const clearWrongBookBtn = document.getElementById('clearWrongBookBtn');
+    if (clearWrongBookBtn) {
+      clearWrongBookBtn.addEventListener('click', () => {
+        if (confirm('確定要清空全部錯題本嗎？')) {
+          wrongBook = [];
+          saveWrongBook();
+          renderFinalExam();
+        }
+      });
+    }
+  }
+
+  // ==================== E-Textbook PDF Reader ====================
+  function renderEbook() {
+    const isLocal = currentEbookId === 'local' && localPdfUrl;
+    const book = EBOOKS.find((b) => b.id === currentEbookId) || EBOOKS[0];
+    const baseSrc = isLocal ? localPdfUrl : book.file;
+    const frameSrc = `${baseSrc}#page=${ebookPage}&view=FitH`;
+
+    chapterContainer.innerHTML = `
+      <div class="ebook-toolbar">
+        <div class="ebook-bookshelf">
+          <div class="ebook-book-tabs">
+            ${EBOOKS.map(
+              (b) => `
+              <button class="filter-pill ${currentEbookId === b.id ? 'active' : ''}" data-ebook-id="${b.id}">
+                ${escapeHtml(b.title)}
+              </button>
+            `
+            ).join('')}
+            ${
+              localPdfUrl
+                ? `<button class="filter-pill ${currentEbookId === 'local' ? 'active' : ''}" data-ebook-id="local">📄 ${escapeHtml(
+                    localPdfName || '本機 PDF'
+                  )}</button>`
+                : ''
+            }
+          </div>
+          <div class="ebook-actions">
+            <button id="openLocalPdfBtn" class="btn-outline" type="button">📂 開啟其他本機 PDF</button>
+            <input id="localPdfInput" type="file" accept="application/pdf,.pdf" style="display:none" />
+            <a class="btn-outline" href="${escapeHtml(frameSrc)}" target="_blank" rel="noopener" style="text-decoration:none">↗️ 新分頁全螢幕</a>
+            <a class="btn-outline" href="${escapeHtml(baseSrc)}" download style="text-decoration:none">⬇️ 下載</a>
+          </div>
+        </div>
+
+        <div class="ebook-jump-bar">
+          <span style="font-size:0.8rem;color:var(--text-muted);font-weight:600">📌 快速跳頁：</span>
+          ${
+            !isLocal
+              ? book.jumps
+                  .map(
+                    (j) =>
+                      `<button class="filter-pill ${ebookPage === j.page ? 'active' : ''}" data-ebook-page="${j.page}">${escapeHtml(
+                        j.label
+                      )} (p.${j.page})</button>`
+                  )
+                  .join('')
+              : `<span style="font-size:0.8rem;color:var(--text-muted)">可使用右側頁碼輸入框快速跳轉</span>`
+          }
+          <form id="ebookPageForm" class="ebook-page-form">
+            <input id="ebookPageInput" class="ebook-page-input" type="number" min="1" value="${ebookPage}" placeholder="頁碼" />
+            <button class="btn-outline" type="submit" style="padding:4px 10px;font-size:0.8rem">跳轉</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="ebook-mobile-tip">
+        📱 手機瀏覽器若無法在頁面內捲動 PDF，請直接點上方 <strong>「↗️ 新分頁全螢幕」</strong>，即可用手機原生閱讀器順暢翻頁！
+      </div>
+
+      <div class="ebook-frame-wrap">
+        <iframe id="ebookFrame" class="ebook-frame" src="${escapeHtml(frameSrc)}" title="電子課本 PDF 閱讀器"></iframe>
+      </div>
+    `;
+
+    chapterContainer.querySelectorAll('[data-ebook-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentEbookId = btn.dataset.ebookId;
+        ebookPage = 1;
+        renderEbook();
+      });
+    });
+
+    chapterContainer.querySelectorAll('[data-ebook-page]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ebookPage = parseInt(btn.dataset.ebookPage, 10) || 1;
+        renderEbook();
+      });
+    });
+
+    const pageForm = document.getElementById('ebookPageForm');
+    if (pageForm) {
+      pageForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = parseInt(document.getElementById('ebookPageInput')?.value || '1', 10);
+        ebookPage = Math.max(1, val || 1);
+        renderEbook();
+      });
+    }
+
+    const openLocalBtn = document.getElementById('openLocalPdfBtn');
+    const localInput = document.getElementById('localPdfInput');
+    if (openLocalBtn && localInput) {
+      openLocalBtn.addEventListener('click', () => localInput.click());
+      localInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (localPdfUrl) URL.revokeObjectURL(localPdfUrl);
+        localPdfUrl = URL.createObjectURL(file);
+        localPdfName = file.name;
+        currentEbookId = 'local';
+        ebookPage = 1;
+        renderEbook();
+      });
+    }
+  }
+
   // ==================== Cute AI Tutor ====================
   function updateChatBadge() {
+    if (currentView === 'finalExam') {
+      chatContextBadge.textContent = '目前陪伴：🎯 期末考總複習（L1–L6）';
+      return;
+    }
+    if (currentView === 'ebook') {
+      chatContextBadge.textContent = '目前陪伴：📖 電子課本閱讀中（L1–L6）';
+      return;
+    }
     const ch = getCurrentChapter();
     if (ch) chatContextBadge.textContent = `目前陪伴：${ch.zhTitle}`;
   }
@@ -1170,6 +2565,25 @@
   }
 
   function buildSystemPrompt() {
+    if (currentView === 'finalExam' || currentView === 'ebook') {
+      const allFormulas = examData.grammarCheatSheet
+        .map((g) => `- [${g.lesson}] ${g.formula}（${g.meaning}）：${g.rule}｜陷阱：${g.trap}`)
+        .join('\n');
+      return `你是「年糕老師 떡쌤」，一位超級可愛、溫柔、有耐心的韓文家教，正在陪使用者衝刺《高麗大學韓國語 1》第 1–6 課期末考！
+請使用繁體中文回答，韓文句子旁附中文翻譯或簡短發音提示。
+期末考四大題型：
+1. 文法運用（L1–L6）
+2. 韓翻中（課文 L1–L6）
+3. 中翻韓（課文 L1–L6）
+4. 10 個單詞（5 韓翻中 + 5 中翻韓，單詞範圍為小考 1–5 即 L1–L5）
+
+第 1–6 課 18 個必考語法總表：
+${allFormulas}
+
+必考數字口訣：「時用固有（한/두/세/네 시）、分用漢字（이십 분）」；金額一律漢字數詞且 100/1,000/10,000 前不加 일。
+請緊扣期末考範圍幫使用者出題、批改翻譯、拆解文法陷阱與單字記憶，回答簡潔有力！`;
+    }
+
     const ch = getCurrentChapter();
     const grammarList = ch.grammar.map((g) => `- ${g.title}: ${g.summary}`).join('\n');
     const tipsList = (ch.tips || []).join('\n');
@@ -1285,6 +2699,6 @@ ${tipsList}
   // Init
   loadSettings();
   renderNav();
-  renderChapter();
+  renderMain();
   updateChatBadge();
 })();

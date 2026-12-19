@@ -59,6 +59,22 @@
         </div>
       </div>
 
+      <button id="finalExamNavBtn" class="exam-nav-btn" type="button">
+        <span class="exam-nav-icon">🎯</span>
+        <div class="nav-titles">
+          <span class="nav-zh">期末考衝刺專區</span>
+          <span class="nav-kr">L1–L6 總複習 · 模擬考 · 錯題本</span>
+        </div>
+      </button>
+
+      <button id="ebookNavBtn" class="ebook-nav-btn" type="button">
+        <span class="exam-nav-icon">📖</span>
+        <div class="nav-titles">
+          <span class="nav-zh">電子課本閱讀器</span>
+          <span class="nav-kr">高麗大課本 · 發音教材 · 本機 PDF</span>
+        </div>
+      </button>
+
       <div class="sidebar-section-label">章節導覽（第 1~6 課）</div>
       <nav id="chapterNav" class="chapter-nav" aria-label="章節導覽"></nav>
 
@@ -154,7 +170,8 @@
 
     <!-- Quick Prompt Chips -->
     <div class="quick-prompts">
-      <button class="chip-btn" data-prompt="請用這一課的單字出 3 題選擇題考考我！">📝 單字小測驗</button>
+      <button class="chip-btn" data-prompt="請針對第 1~6 課期末考範圍，出 3 題「中翻韓」句子考考我，等我回答後再批改並講解文法！">🎯 出 3 題中翻韓</button>
+      <button class="chip-btn" data-prompt="請從第 1~5 課（小考 1~5）單字裡隨機抽 5 個考考我（3 題韓翻中、2 題中翻韓）！">📕 L1~5 單字抽考</button>
       <button class="chip-btn" data-prompt="請用這一課的句型跟我進行韓文角色扮演對話，你先說第一句（附中文提示）。">💬 情境角色扮演</button>
       <button class="chip-btn" data-prompt="請用超簡單好懂的方式，幫我整理這一課最容易搞混的文法重點！">✨ 文法重點整理</button>
     </div>
@@ -171,6 +188,7 @@
   </section>
 
   <script src="data/chapters.js"></script>
+  <script src="data/final-exam.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
