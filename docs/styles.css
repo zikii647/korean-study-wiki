@@ -3046,10 +3046,29 @@ body.kb-open .bottom-nav {
 /* ==========================================================================
    V3: Realistic Physical Book Reader (擬真實體書翻頁閱讀器)
    ========================================================================== */
+body.view-ebook .main-content {
+  max-width: none;
+  padding: 8px 12px 12px;
+}
+
+body.view-ebook .app-footer {
+  display: none;
+}
+
+body.view-ebook .ebook-toolbar {
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  gap: 6px;
+}
+
+body.ebook-fs-open {
+  overflow: hidden;
+}
+
 .book-desk {
   position: relative;
-  border-radius: 18px;
-  padding: 20px 18px 16px;
+  border-radius: 16px;
+  padding: 8px 10px 8px;
   background:
     radial-gradient(ellipse 80% 60% at 50% 15%, rgba(255, 248, 232, 0.55), transparent 72%),
     linear-gradient(180deg, rgba(139, 108, 72, 0.14) 0%, rgba(102, 76, 48, 0.22) 100%);
@@ -3058,7 +3077,9 @@ body.kb-open .bottom-nav {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 6px;
+  height: calc(100dvh - 178px);
+  min-height: 520px;
   overflow: hidden;
   user-select: none;
 }
@@ -3074,11 +3095,16 @@ body.kb-open .bottom-nav {
 .book-desk.fullscreen {
   position: fixed;
   inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
   z-index: 130;
   border-radius: 0;
-  padding: 16px 24px 18px;
-  justify-content: space-between;
-  overflow-y: auto;
+  border: none;
+  padding: 8px 12px 8px;
+  gap: 6px;
+  justify-content: flex-start;
+  overflow: hidden;
   background: #231e19;
 }
 
@@ -3090,10 +3116,13 @@ body.kb-open .bottom-nav {
 /* Book Controls Header inside Desk */
 .book-desk-bar {
   width: 100%;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 25;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -3119,6 +3148,13 @@ body.kb-open .bottom-nav {
   transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
 }
 
+.book-ctrl-btn.zoom-readout {
+  min-width: 52px;
+  justify-content: center;
+  font-family: var(--font-mono);
+  padding: 5px 8px;
+}
+
 .book-ctrl-btn:hover:not(:disabled) {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -3138,24 +3174,40 @@ body.kb-open .bottom-nav {
 /* Book Stage & Physical Cover Frame */
 .book-stage-wrap {
   position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 480px;
+  overflow: hidden;
   perspective: 2000px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.book-stage-wrap.is-dragging {
+  cursor: grabbing;
+}
+
+.book-pan-layer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  will-change: transform;
 }
 
 .book-nav-arrow {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  z-index: 15;
-  width: 42px;
-  height: 64px;
+  z-index: 25;
+  width: 40px;
+  height: 60px;
   border-radius: 12px;
   border: 1px solid var(--border-strong);
-  background: color-mix(in srgb, var(--surface-solid) 86%, transparent);
+  background: color-mix(in srgb, var(--surface-solid) 82%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   color: var(--text);
@@ -3181,8 +3233,8 @@ body.kb-open .bottom-nav {
   cursor: not-allowed;
 }
 
-.book-nav-arrow.prev { left: 6px; }
-.book-nav-arrow.next { right: 6px; }
+.book-nav-arrow.prev { left: 8px; }
+.book-nav-arrow.next { right: 8px; }
 
 /* The Open Book Spread */
 .book-spread {
@@ -3190,6 +3242,7 @@ body.kb-open .bottom-nav {
   display: flex;
   align-items: stretch;
   justify-content: center;
+  flex-shrink: 0;
   background: #fdfaf2;
   border-radius: 6px 10px 10px 6px;
   /* 硬殼書封與多層書頁厚度陰影 */
@@ -3204,8 +3257,8 @@ body.kb-open .bottom-nav {
     11px 0 0 -4px #e6dcc6;
   border: 1px solid rgba(92, 70, 44, 0.24);
   transform-style: preserve-3d;
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
-  max-width: 100%;
+  transition: opacity 0.22s ease;
+  max-width: none;
   overflow: hidden;
 }
 
@@ -3248,15 +3301,15 @@ body.kb-open .bottom-nav {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: inherit;
   overflow: hidden;
 }
 
 .book-page-slot canvas {
   display: block;
-  max-width: 100%;
-  height: auto !important;
+  max-width: none;
   transition: filter 0.2s ease;
+  pointer-events: none;
 }
 
 /* 紙張燈光濾鏡 */
@@ -3401,6 +3454,9 @@ body.kb-open .bottom-nav {
 /* Bottom Reading Scrubber Bar */
 .book-scrubber-row {
   width: 100%;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 25;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -3415,17 +3471,25 @@ body.kb-open .bottom-nav {
 }
 
 .book-hint-line {
-  font-size: 0.75rem;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 25;
+  font-size: 0.74rem;
   color: var(--muted);
   text-align: center;
 }
 
 @media (max-width: 768px) {
+  body.view-ebook .main-content {
+    padding: 6px 6px 76px;
+  }
   .book-desk {
-    padding: 12px 10px 12px;
+    padding: 8px 6px 8px;
+    height: calc(100dvh - 220px);
+    min-height: 400px;
   }
   .book-stage-wrap {
-    min-height: 360px;
+    min-height: 0;
   }
   .book-nav-arrow {
     width: 34px;

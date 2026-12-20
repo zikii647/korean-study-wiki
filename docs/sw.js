@@ -1,12 +1,12 @@
 /* Service Worker — Local-First PWA Offline Cache for Korean Study Wiki */
-const CACHE_NAME = 'kr-study-wiki-v4';
+const CACHE_NAME = 'kr-study-wiki-v5';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=20261219-2',
-  './app.js?v=20261219-2',
-  './data/chapters.js?v=20261219-2',
-  './data/final-exam.js?v=20261219-2',
+  './styles.css?v=20261220-1',
+  './app.js?v=20261220-1',
+  './data/chapters.js?v=20261220-1',
+  './data/final-exam.js?v=20261220-1',
   './manifest.webmanifest',
   './icon.svg'
 ];

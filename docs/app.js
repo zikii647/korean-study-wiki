@@ -1063,6 +1063,10 @@
   }
 
   function renderMain() {
+    document.body.classList.toggle('view-ebook', currentView === 'ebook');
+    if (currentView !== 'ebook') {
+      document.body.classList.remove('ebook-fs-open');
+    }
     if (currentView === 'today') renderTodayHub();
     else if (currentView === 'finalExam') renderFinalExam();
     else if (currentView === 'ebook') renderEbook();
@@ -2876,11 +2880,89 @@
   let ebookFlipSound = localStorage.getItem(EBOOK_STORE.sound) !== '0';
   let ebookSpreadMode = window.innerWidth >= 900 ? 'spread' : 'single'; // 'spread' | 'single'
   let ebookZoom = 1.0;
+  let ebookPanX = 0;
+  let ebookPanY = 0;
+  let ebookBasePageWidth = 0;
+  let ebookRenderedZoom = 1.0;
+  let ebookCurrentDoc = null;
+  let ebookCurrentLeftPage = 1;
+  let ebookCurrentRightPage = null;
+  let ebookHiResTimer = null;
+  let ebookResizeTimer = null;
+  let ebookSuppressClickUntil = 0;
   let ebookFullscreen = false;
   let ebookTotalPages = 1;
   let ebookLastFlipDir = ''; // 'next' | 'prev' | ''
   const pdfDocCache = {};
   let ebookRenderToken = 0;
+
+  const EBOOK_MIN_ZOOM = 0.5;
+  const EBOOK_MAX_ZOOM = 4.0;
+
+  function applyBookTransform() {
+    const panLayer = document.getElementById('bookPanLayer');
+    if (panLayer) {
+      panLayer.style.transform = `translate3d(${ebookPanX.toFixed(1)}px, ${ebookPanY.toFixed(1)}px, 0) scale(${ebookZoom.toFixed(4)})`;
+    }
+    const zoomLabel = document.getElementById('bookZoomResetBtn');
+    if (zoomLabel) {
+      zoomLabel.textContent = `${Math.round(ebookZoom * 100)}%`;
+    }
+  }
+
+  function scheduleHiResRedraw() {
+    if (ebookHiResTimer) clearTimeout(ebookHiResTimer);
+    ebookHiResTimer = setTimeout(async () => {
+      if (currentView !== 'ebook' || !ebookCurrentDoc || !ebookBasePageWidth) return;
+      const targetQ = Math.min(Math.max(1, ebookZoom), 2.5);
+      if (Math.abs(targetQ - ebookRenderedZoom) < 0.25) return;
+      const token = ebookRenderToken;
+      const leftCanvas = document.getElementById('bookCanvasLeft');
+      const rightCanvas = document.getElementById('bookCanvasRight');
+      try {
+        if (leftCanvas) {
+          await renderPdfPageToCanvas(ebookCurrentDoc, ebookCurrentLeftPage, leftCanvas, ebookBasePageWidth, targetQ);
+        }
+        if (token !== ebookRenderToken) return;
+        if (rightCanvas && ebookCurrentRightPage) {
+          await renderPdfPageToCanvas(ebookCurrentDoc, ebookCurrentRightPage, rightCanvas, ebookBasePageWidth, targetQ);
+        }
+        if (token === ebookRenderToken) ebookRenderedZoom = targetQ;
+      } catch {}
+    }, 240);
+  }
+
+  function zoomBookAt(nextZoom, clientX = null, clientY = null) {
+    const clamped = Math.max(EBOOK_MIN_ZOOM, Math.min(EBOOK_MAX_ZOOM, nextZoom));
+    const oldZoom = ebookZoom;
+    if (Math.abs(clamped - oldZoom) < 0.001) return;
+
+    const stageWrap = document.getElementById('bookStageWrap');
+    if (stageWrap && clientX !== null && clientY !== null) {
+      const rect = stageWrap.getBoundingClientRect();
+      const mx = clientX - (rect.left + rect.width / 2);
+      const my = clientY - (rect.top + rect.height / 2);
+      const ratio = clamped / oldZoom;
+      ebookPanX = mx - (mx - ebookPanX) * ratio;
+      ebookPanY = my - (my - ebookPanY) * ratio;
+    } else {
+      const ratio = clamped / oldZoom;
+      ebookPanX *= ratio;
+      ebookPanY *= ratio;
+    }
+
+    ebookZoom = clamped;
+    applyBookTransform();
+    scheduleHiResRedraw();
+  }
+
+  function resetBookView() {
+    ebookZoom = 1.0;
+    ebookPanX = 0;
+    ebookPanY = 0;
+    applyBookTransform();
+    scheduleHiResRedraw();
+  }
 
   if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
     window.pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -2947,6 +3029,8 @@
     if (clamped === ebookPage && !dir) return;
     ebookPage = clamped;
     ebookLastFlipDir = dir;
+    ebookPanX = 0;
+    ebookPanY = 0;
     saveEbookProgress(currentEbookId, ebookPage);
     if (dir) playPageFlipSound();
     renderEbookPagesOnly();
@@ -2964,17 +3048,20 @@
     return doc;
   }
 
-  async function renderPdfPageToCanvas(pdfDoc, pageNum, canvas, targetWidth) {
+  async function renderPdfPageToCanvas(pdfDoc, pageNum, canvas, targetWidth, zoomHint = 1) {
     const page = await pdfDoc.getPage(pageNum);
     const unscaledViewport = page.getViewport({ scale: 1 });
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const scale = (targetWidth / unscaledViewport.width) * dpr;
-    const viewport = page.getViewport({ scale });
+    const qualityMult = Math.min(Math.max(1, zoomHint), 2.5);
+    const rawScale = (targetWidth / unscaledViewport.width) * dpr * qualityMult;
+    const maxDim = Math.max(unscaledViewport.width, unscaledViewport.height);
+    const cappedScale = Math.min(rawScale, 2800 / maxDim);
+    const viewport = page.getViewport({ scale: cappedScale });
 
     canvas.width = Math.floor(viewport.width);
     canvas.height = Math.floor(viewport.height);
     canvas.style.width = `${Math.floor(targetWidth)}px`;
-    canvas.style.height = `${Math.floor((viewport.height / viewport.width) * targetWidth)}px`;
+    canvas.style.height = `${Math.floor((unscaledViewport.height / unscaledViewport.width) * targetWidth)}px`;
 
     const ctx = canvas.getContext('2d', { alpha: false });
     ctx.fillStyle = '#fdfaf3';
@@ -3027,12 +3114,24 @@
       const rightPageNum = isSpread && ebookPage + 1 <= ebookTotalPages ? ebookPage + 1 : null;
       const isBookmarked = bookmarks.includes(leftPageNum) || (rightPageNum && bookmarks.includes(rightPageNum));
 
-      const deskEl = document.getElementById('bookDesk');
-      const availWidth = Math.max(280, (deskEl ? deskEl.clientWidth : 900) - (window.innerWidth <= 768 ? 34 : 116));
-      const basePageWidth = isSpread
-        ? Math.min(460, Math.floor(availWidth / 2))
-        : Math.min(720, availWidth);
-      const pageWidth = Math.max(220, Math.floor(basePageWidth * ebookZoom));
+      const samplePage = await pdfDoc.getPage(leftPageNum);
+      if (token !== ebookRenderToken) return;
+      const sampleVp = samplePage.getViewport({ scale: 1 });
+      const pageAspect = sampleVp.width / sampleVp.height;
+
+      const stageW = Math.max(260, stageWrap.clientWidth - (window.innerWidth <= 768 ? 14 : 32));
+      const stageH = Math.max(280, stageWrap.clientHeight - 12);
+      const fitW = rightPageNum
+        ? Math.min(stageW / 2, stageH * pageAspect)
+        : Math.min(stageW, stageH * pageAspect);
+      const pageWidth = Math.max(180, Math.floor(fitW));
+
+      ebookBasePageWidth = pageWidth;
+      ebookCurrentDoc = pdfDoc;
+      ebookCurrentLeftPage = leftPageNum;
+      ebookCurrentRightPage = rightPageNum;
+      const renderQ = Math.min(Math.max(1, ebookZoom), 2.5);
+      ebookRenderedZoom = renderQ;
 
       const flipClass =
         ebookLastFlipDir === 'next' ? 'flip-next' : ebookLastFlipDir === 'prev' ? 'flip-prev' : '';
@@ -3040,38 +3139,42 @@
 
       stageWrap.innerHTML = `
         <button type="button" class="book-nav-arrow prev" id="bookPrevArrow" title="上一頁（←）" ${leftPageNum <= 1 ? 'disabled' : ''}>‹</button>
-        <div class="book-spread ${rightPageNum ? '' : 'single-mode'} ${flipClass}" id="bookSpread">
-          <button type="button" class="book-ribbon-btn ${isBookmarked ? 'bookmarked' : ''}" id="bookRibbonBtn" title="${isBookmarked ? '移除此頁書籤' : '夾入書籤'}"></button>
-          <div class="book-page-slot left-page" id="bookLeftSlot" title="${rightPageNum ? '點擊翻上一頁' : '點擊左側上一頁、右側下一頁'}">
-            <canvas id="bookCanvasLeft"></canvas>
-            <span class="book-page-num">p. ${leftPageNum}</span>
-          </div>
-          ${
-            rightPageNum
-              ? `
-            <div class="book-spine-shadow" aria-hidden="true"></div>
-            <div class="book-page-slot right-page" id="bookRightSlot" title="點擊翻下一頁">
-              <canvas id="bookCanvasRight"></canvas>
-              <span class="book-page-num">p. ${rightPageNum}</span>
+        <div class="book-pan-layer" id="bookPanLayer">
+          <div class="book-spread ${rightPageNum ? '' : 'single-mode'} ${flipClass}" id="bookSpread">
+            <button type="button" class="book-ribbon-btn ${isBookmarked ? 'bookmarked' : ''}" id="bookRibbonBtn" title="${isBookmarked ? '移除此頁書籤' : '夾入書籤'}"></button>
+            <div class="book-page-slot left-page" id="bookLeftSlot" title="${rightPageNum ? '點擊翻上一頁（拖拉可移動）' : '點擊左側上一頁、右側下一頁（拖拉可移動）'}">
+              <canvas id="bookCanvasLeft"></canvas>
+              <span class="book-page-num">p. ${leftPageNum}</span>
             </div>
-          `
-              : ''
-          }
+            ${
+              rightPageNum
+                ? `
+              <div class="book-spine-shadow" aria-hidden="true"></div>
+              <div class="book-page-slot right-page" id="bookRightSlot" title="點擊翻下一頁（拖拉可移動）">
+                <canvas id="bookCanvasRight"></canvas>
+                <span class="book-page-num">p. ${rightPageNum}</span>
+              </div>
+            `
+                : ''
+            }
+          </div>
         </div>
         <button type="button" class="book-nav-arrow next" id="bookNextArrow" title="下一頁（→）" ${(rightPageNum || leftPageNum) >= ebookTotalPages ? 'disabled' : ''}>›</button>
       `;
 
+      applyBookTransform();
+
       // Render canvases
       const leftCanvas = document.getElementById('bookCanvasLeft');
       if (leftCanvas) {
-        await renderPdfPageToCanvas(pdfDoc, leftPageNum, leftCanvas, pageWidth);
+        await renderPdfPageToCanvas(pdfDoc, leftPageNum, leftCanvas, pageWidth, renderQ);
       }
       if (token !== ebookRenderToken) return;
 
       if (rightPageNum) {
         const rightCanvas = document.getElementById('bookCanvasRight');
         if (rightCanvas) {
-          await renderPdfPageToCanvas(pdfDoc, rightPageNum, rightCanvas, pageWidth);
+          await renderPdfPageToCanvas(pdfDoc, rightPageNum, rightCanvas, pageWidth, renderQ);
         }
       }
       if (token !== ebookRenderToken) return;
@@ -3110,6 +3213,7 @@
       const rightSlot = document.getElementById('bookRightSlot');
       if (leftSlot) {
         leftSlot.addEventListener('click', (e) => {
+          if (Date.now() < ebookSuppressClickUntil || ebookZoom > 1.05) return;
           if (rightPageNum) {
             if (ebookPage > 1) goToEbookPage(ebookPage - getEbookStep(), 'prev');
           } else {
@@ -3122,37 +3226,11 @@
       }
       if (rightSlot) {
         rightSlot.addEventListener('click', () => {
+          if (Date.now() < ebookSuppressClickUntil || ebookZoom > 1.05) return;
           if ((rightPageNum || leftPageNum) < ebookTotalPages) {
             goToEbookPage(ebookPage + getEbookStep(), 'next');
           }
         });
-      }
-
-      // Touch swipe support on book spread
-      const spreadEl = document.getElementById('bookSpread');
-      if (spreadEl) {
-        let touchStartX = 0;
-        spreadEl.addEventListener(
-          'touchstart',
-          (e) => {
-            touchStartX = e.changedTouches[0]?.clientX || 0;
-          },
-          { passive: true }
-        );
-        spreadEl.addEventListener(
-          'touchend',
-          (e) => {
-            const dx = (e.changedTouches[0]?.clientX || 0) - touchStartX;
-            if (Math.abs(dx) > 48) {
-              if (dx < 0 && (rightPageNum || leftPageNum) < ebookTotalPages) {
-                goToEbookPage(ebookPage + getEbookStep(), 'next');
-              } else if (dx > 0 && ebookPage > 1) {
-                goToEbookPage(ebookPage - getEbookStep(), 'prev');
-              }
-            }
-          },
-          { passive: true }
-        );
       }
 
       const ribbonBtn = document.getElementById('bookRibbonBtn');
@@ -3202,10 +3280,148 @@
     } else if (e.key === 'Escape' && ebookFullscreen) {
       ebookFullscreen = false;
       renderEbook();
+    } else if (e.key === '0' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      resetBookView();
     }
   });
 
+  window.addEventListener('resize', () => {
+    if (currentView !== 'ebook') return;
+    if (ebookResizeTimer) clearTimeout(ebookResizeTimer);
+    ebookResizeTimer = setTimeout(() => {
+      if (currentView === 'ebook') renderEbookPagesOnly();
+    }, 180);
+  });
+
+  function bindBookStageInteractions(stageWrap) {
+    if (!stageWrap) return;
+
+    // 1. Mouse wheel zoom centered on cursor
+    stageWrap.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const delta = Math.max(-160, Math.min(160, e.deltaY));
+        const factor = Math.exp(-delta * 0.0018);
+        zoomBookAt(ebookZoom * factor, e.clientX, e.clientY);
+      },
+      { passive: false }
+    );
+
+    // 2. Pointer drag to pan (mouse & touch) + 2-finger pinch zoom
+    const activePointers = new Map();
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let panStartX = 0;
+    let panStartY = 0;
+    let dragMoved = 0;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+    let pinchCenterX = 0;
+    let pinchCenterY = 0;
+
+    stageWrap.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.book-nav-arrow, .book-ribbon-btn')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
+
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try {
+        stageWrap.setPointerCapture(e.pointerId);
+      } catch {}
+
+      if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        pinchStartZoom = ebookZoom;
+        pinchCenterX = (pts[0].x + pts[1].x) / 2;
+        pinchCenterY = (pts[0].y + pts[1].y) / 2;
+        isDragging = false;
+        stageWrap.classList.remove('is-dragging');
+        return;
+      }
+
+      isDragging = true;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      panStartX = ebookPanX;
+      panStartY = ebookPanY;
+      dragMoved = 0;
+      stageWrap.classList.add('is-dragging');
+    });
+
+    stageWrap.addEventListener('pointermove', (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        const cx = (pts[0].x + pts[1].x) / 2;
+        const cy = (pts[0].y + pts[1].y) / 2;
+        const targetZoom = pinchStartZoom * (dist / pinchStartDist);
+        zoomBookAt(targetZoom, cx, cy);
+        pinchCenterX = cx;
+        pinchCenterY = cy;
+        ebookSuppressClickUntil = Date.now() + 260;
+        return;
+      }
+
+      if (!isDragging) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      dragMoved = Math.max(dragMoved, Math.hypot(dx, dy));
+
+      if (dragMoved > 4) {
+        ebookPanX = panStartX + dx;
+        ebookPanY = panStartY + dy;
+        applyBookTransform();
+      }
+    });
+
+    function finishPointer(e) {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.delete(e.pointerId);
+      }
+      if (dragMoved > 5) {
+        ebookSuppressClickUntil = Date.now() + 260;
+        // Single-finger quick horizontal swipe flips page on touch when near 100%
+        if (e.pointerType === 'touch' && activePointers.size === 0 && ebookZoom <= 1.05) {
+          const dx = e.clientX - dragStartX;
+          const dy = e.clientY - dragStartY;
+          if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            if (dx < 0 && (ebookCurrentRightPage || ebookCurrentLeftPage) < ebookTotalPages) {
+              goToEbookPage(ebookPage + getEbookStep(), 'next');
+            } else if (dx > 0 && ebookPage > 1) {
+              goToEbookPage(ebookPage - getEbookStep(), 'prev');
+            }
+          }
+        }
+      }
+      if (activePointers.size === 0) {
+        isDragging = false;
+        stageWrap.classList.remove('is-dragging');
+      }
+    }
+
+    stageWrap.addEventListener('pointerup', finishPointer);
+    stageWrap.addEventListener('pointercancel', finishPointer);
+
+    // 3. Double-click to reset to 100% or quick-zoom to 175%
+    stageWrap.addEventListener('dblclick', (e) => {
+      if (e.target.closest('.book-nav-arrow, .book-ribbon-btn')) return;
+      e.preventDefault();
+      if (Math.abs(ebookZoom - 1.0) > 0.08 || Math.abs(ebookPanX) > 10 || Math.abs(ebookPanY) > 10) {
+        resetBookView();
+      } else {
+        zoomBookAt(1.75, e.clientX, e.clientY);
+      }
+    });
+  }
+
   function renderEbook() {
+    document.body.classList.toggle('ebook-fs-open', ebookFullscreen);
     const isLocal = currentEbookId === 'local' && localPdfUrl;
     const book = EBOOKS.find((b) => b.id === currentEbookId) || EBOOKS[0];
     const baseSrc = isLocal ? localPdfUrl : book.file;
@@ -3275,7 +3491,7 @@
             <button type="button" class="book-ctrl-btn ${ebookSpreadMode === 'spread' ? 'active' : ''}" data-layout="spread">雙頁攤開</button>
             <button type="button" class="book-ctrl-btn ${ebookSpreadMode === 'single' ? 'active' : ''}" data-layout="single">單頁放大</button>
             <button type="button" class="book-ctrl-btn" id="bookZoomOutBtn" title="縮小">－</button>
-            <span class="num" style="font-size:0.78rem;color:var(--muted);min-width:42px;text-align:center">${Math.round(ebookZoom * 100)}%</span>
+            <button type="button" class="book-ctrl-btn zoom-readout" id="bookZoomResetBtn" title="點擊還原 100% 並置中">${Math.round(ebookZoom * 100)}%</button>
             <button type="button" class="book-ctrl-btn" id="bookZoomInBtn" title="放大">＋</button>
           </div>
           <div class="book-desk-group">
@@ -3293,7 +3509,7 @@
           <span class="num" id="bookPageCounter">第 ${ebookPage} 頁</span>
           <input type="range" id="bookScrubber" class="book-scrubber" min="1" max="${ebookTotalPages}" value="${ebookPage}" aria-label="翻頁進度軸" />
         </div>
-        <div class="book-hint-line">點擊左／右書頁、按鍵盤 ← → 或手機左右滑動皆可翻頁 · 點右上絲帶可夾入書籤</div>
+        <div class="book-hint-line">滑鼠滾輪自由縮放 · 按住書頁任意拖拉 · 雙擊還原置中 · 點擊左／右書頁或鍵盤 ← → 翻頁</div>
       </section>
     `;
 
@@ -3342,6 +3558,9 @@
     chapterContainer.querySelectorAll('[data-layout]').forEach((btn) => {
       btn.addEventListener('click', () => {
         ebookSpreadMode = btn.dataset.layout;
+        ebookZoom = 1.0;
+        ebookPanX = 0;
+        ebookPanY = 0;
         renderEbook();
       });
     });
@@ -3359,17 +3578,21 @@
     });
 
     const zoomOutBtn = document.getElementById('bookZoomOutBtn');
+    const zoomResetBtn = document.getElementById('bookZoomResetBtn');
     const zoomInBtn = document.getElementById('bookZoomInBtn');
     if (zoomOutBtn) {
       zoomOutBtn.addEventListener('click', () => {
-        ebookZoom = Math.max(0.7, Math.round((ebookZoom - 0.15) * 100) / 100);
-        renderEbook();
+        zoomBookAt(ebookZoom / 1.2);
+      });
+    }
+    if (zoomResetBtn) {
+      zoomResetBtn.addEventListener('click', () => {
+        resetBookView();
       });
     }
     if (zoomInBtn) {
       zoomInBtn.addEventListener('click', () => {
-        ebookZoom = Math.min(1.6, Math.round((ebookZoom + 0.15) * 100) / 100);
-        renderEbook();
+        zoomBookAt(ebookZoom * 1.2);
       });
     }
 
@@ -3388,6 +3611,9 @@
     if (fsBtn) {
       fsBtn.addEventListener('click', () => {
         ebookFullscreen = !ebookFullscreen;
+        ebookZoom = 1.0;
+        ebookPanX = 0;
+        ebookPanY = 0;
         renderEbook();
       });
     }
@@ -3400,6 +3626,7 @@
       });
     }
 
+    bindBookStageInteractions(document.getElementById('bookStageWrap'));
     renderEbookPagesOnly();
   }
 
